@@ -1,1 +1,1 @@
-ALL TESTS PASSED: 1092 checks, 338 missions (169 JP + 169 CN), 12+12 chapters
+ALL TESTS PASSED: 1109 checks, 338 missions (169 JP + 169 CN), 12+12 chapters

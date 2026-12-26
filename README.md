@@ -56,6 +56,25 @@ every object, building and speed is real-size.
 - Offline, save on device, English UI, in-app update box + notification, one-tap
   download/install from GitHub Releases (sole Latest).
 
+## v3.0.0 — Big Asset Pack + 4K/120fps
+- Base APK + 3 downloadable asset packs (in-game downloader in Settings → More:
+  size/progress/resume/SHA-256 checksum): **Textures 4K + Sky HDR** (24 Poly Haven
+  CC0 PBR materials, diffuse+normal+roughness, day/dusk/night HDR sky),
+  **Models** (24 Poly Haven CC0 glTF: trees, lamps, benches, rocks, lanterns,
+  furniture, covered car…), **Ambient Audio** (10 original procedural loops).
+  Every MB is real assets — no padding. See `ASSETS.md` for sources/licences.
+- Graphics settings: modes Auto (dynamic) / Performance 120fps / Quality 4K /
+  **4K + 120fps** / Custom; render resolution up to **3840×2160 supersampled**,
+  frame-rate targets 30/60/90/120, dynamic resolution scaling, VSync/frame
+  pacing, FPS counter + frame-time graph, thermal-aware auto-drop with notice.
+  Settings/HUD always show the **actual** rendered resolution + fps live —
+  sustained 4K120 depends on the phone GPU/heat, never fake-labelled.
+- Renderer: OpenGL ES 3 texture arrays (2K diffuse / 1K normal+roughness),
+  HDR sky panoramas, glTF model instancing with distance culling, ridged
+  mountain meshes (Fuji/Tibet/Guilin/Zhangjiajie), brighter night (moonlight,
+  lamp pools, neon, lit windows), varied facades/roofs/signs/balconies/AC/pipes,
+  grass tufts/paths, shoreline foam, shadows, bloom, ACES.
+
 ## Controls
 Left joystick walk/steer • drag right side to look • pedals + steer while driving/flying •
 Interact near doors/cafe/post/garage/station/harbour/airport • Phone button for everything else.

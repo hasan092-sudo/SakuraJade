@@ -6,7 +6,7 @@ import java.io.*;import java.net.*;import java.nio.*;import java.util.*;
 import javax.microedition.khronos.egl.EGLConfig;import javax.microedition.khronos.opengles.GL10;
 
 public class MainActivity extends Activity {
-  static final String VERSION="2.0.0";
+  static final String VERSION="3.0.0";
   static final String REPO="hasan092-sudo/SakuraJade";
   // screens
   static final int S_TITLE=0,S_MODES=1,S_GAME=2,S_MAP=3,S_STORY=4,S_MISSIONS=5,S_GARAGE=6,S_SETTINGS=7,S_HELP=8,S_PAUSE=9,S_DIALOG=10,S_DIAGRAM=11,S_PHONE=12,S_ACT=13,S_WEAPON=14,S_REC=15,S_NET=16,S_AUDIT=17;
@@ -64,6 +64,15 @@ public class MainActivity extends Activity {
   int voyageRoute=-1; double voyageP=0; boolean voyageIsland=false; int ticketRoute=-1;
   Set<Integer> secretsFound=new HashSet<>(),secretDone=new HashSet<>(); int collectibles=0;
   SoundPool sfxPool; java.util.Map<String,Integer> sfxIds=new HashMap<>(); long lastAmbient=0;
+  // v3 graphics: 4K / 120fps modes, dynamic resolution, live honest values
+  int gfxMode=GameLogic.GFX_AUTO,resTarget=1440,fpsTarget=90; boolean dynRes=true,showFps=true,vsyncOn=true;
+  volatile double dynScale=1.0,actualFps=0,frameMsAvg=0; volatile int actualRenderW=0,actualRenderH=0;
+  volatile int thermalStatus=0; long lastThermalNotice=0; int settingsPage=0;
+  final float[] frameGraph=new float[90]; volatile int frameGraphIdx=0;
+  // v3 asset packs
+  final java.util.Map<String,String> packStatus=new java.util.concurrent.ConcurrentHashMap<>();
+  volatile String packDownloading=""; volatile int packPct=0;
+  MediaPlayer ambientPlayer; String ambientName=""; long lastAmbientCheck=0;
 
   public void onCreate(Bundle b){super.onCreate(b);
     prefs=getSharedPreferences("sakurajade",MODE_PRIVATE);loadSave();
@@ -92,7 +101,7 @@ public class MainActivity extends Activity {
       sfxIds.put(n,sfxPool.load(afd,1));}}catch(Exception ignored){}}
   void playSfx(String n){if(!sfxOn||sfxPool==null)return;Integer id=sfxIds.get(n);
     if(id!=null)sfxPool.play(id,0.7f,0.7f,1,0,1f);}
-  void ambientSounds(){long now=System.currentTimeMillis();
+  void ambientSounds(){updateAmbientPack();long now=System.currentTimeMillis();
     if(now-lastAmbient<7000||screen!=S_GAME)return;lastAmbient=now;
     WorldData.Region r=nearestRegion();
     if(weather==1)playSfx("rain");
@@ -114,6 +123,9 @@ public class MainActivity extends Activity {
     invertY=prefs.getBoolean("invert",false);quality=prefs.getInt("quality",1);sens=prefs.getFloat("sens",1f);
     renderScale=prefs.getInt("rscale",100);framePacing=prefs.getInt("pacing",60);
     reflQuality=prefs.getInt("refl",1);sharpen=prefs.getBoolean("sharp",true);hdrColour=prefs.getBoolean("hdr",true);
+    gfxMode=prefs.getInt("gfxmode",GameLogic.GFX_AUTO);resTarget=prefs.getInt("restarget",1440);
+    fpsTarget=prefs.getInt("fpstarget",90);dynRes=prefs.getBoolean("dynres",true);
+    showFps=prefs.getBoolean("showfps",true);vsyncOn=prefs.getBoolean("vsync",true);
     px=prefs.getFloat("px",6400);pz=prefs.getFloat("pz",5600);
     gameDay=prefs.getInt("gday",1);passportState=prefs.getInt("ppstate",0);passportExpiry=prefs.getInt("ppexp",0);
     visaJP=prefs.getInt("visajp",0);visaCN=prefs.getInt("visacn",0);stamps=prefs.getInt("stamps",0);
@@ -136,7 +148,9 @@ public class MainActivity extends Activity {
     .putBoolean("caseopen",caseOpen).putBoolean("partnerpp",partnerPassport)
     .putInt("voyroute",voyageRoute).putFloat("voyp",(float)voyageP)
     .putString("secrets",GameLogic.serializeDone(secretsFound))
-    .putString("secretdone",GameLogic.serializeDone(secretDone)).putInt("collect",collectibles).apply();}
+    .putString("secretdone",GameLogic.serializeDone(secretDone)).putInt("collect",collectibles)
+    .putInt("gfxmode",gfxMode).putInt("restarget",resTarget).putInt("fpstarget",fpsTarget)
+    .putBoolean("dynres",dynRes).putBoolean("showfps",showFps).putBoolean("vsync",vsyncOn).apply();}
 
   void startMode(int m){mode=m;List<WorldData.Region> rs=WorldData.regions(m);
     int start=(m==0?10:3);RegionStart(rs.get(start));unlocked.add(m*100+start);
@@ -147,6 +161,100 @@ public class MainActivity extends Activity {
     for(WorldData.Region r:WorldData.regions(mode)){double d=dist(px,pz,r.x,r.z);if(d<bd){bd=d;best=r;}}return best;}
   static double dist(double x1,double z1,double x2,double z2){return Math.hypot(x1-x2,z1-z2);}
   int viewDist(){return quality==0?520:quality==1?820:1000;}
+
+
+  // ---------- v3 asset packs: download (resume) + SHA-256 + unzip ----------
+  java.io.File packDir(){java.io.File d=new java.io.File(getExternalFilesDir(null),"packs");
+    if(!d.exists())d.mkdirs();return d;}
+  boolean packInstalled(String id){return new java.io.File(packDir(),id+"/.installed").exists();}
+  String packStatusText(GameLogic.Pack pk){
+    if(packDownloading.equals(pk.id))return "Downloading "+packPct+"%";
+    if(packInstalled(pk.id))return "Installed ✓";
+    String st=packStatus.get(pk.id);return st!=null?st:"Not downloaded ("+GameLogic.sizeLabel(pk.bytes)+")";}
+  void downloadPack(GameLogic.Pack pk){
+    if(packInstalled(pk.id)){toast(pk.label+": already installed ✓");return;}
+    if(!packDownloading.isEmpty()){toast("Wait — "+packDownloading+" pack is downloading ("+packPct+"%)");return;}
+    packDownloading=pk.id;packPct=0;packStatus.put(pk.id,"Starting…");
+    toast("⬇ "+pk.label+" ("+GameLogic.sizeLabel(pk.bytes)+") — keep game open, Wi-Fi recommended");
+    new Thread(()->{try{
+      java.io.File dir=packDir();java.io.File part=new java.io.File(dir,pk.file+".part");
+      java.io.File zip=new java.io.File(dir,pk.file);
+      long have=part.exists()?part.length():0;
+      HttpURLConnection c=(HttpURLConnection)new URL(GameLogic.packUrl(pk.file)).openConnection();
+      c.setConnectTimeout(15000);c.setReadTimeout(60000);
+      String range=GameLogic.rangeHeader(have);if(range!=null)c.setRequestProperty("Range",range);
+      c.connect();int code=c.getResponseCode();
+      if(code!=200&&code!=206)throw new IOException("HTTP "+code);
+      boolean append=(code==206&&have>0);
+      long total=append?have+c.getContentLengthLong():c.getContentLengthLong();
+      if(pk.bytes>0)total=pk.bytes;
+      java.io.InputStream in=c.getInputStream();
+      java.io.FileOutputStream out=new java.io.FileOutputStream(part,append);
+      byte[] buf=new byte[1<<16];long done=append?have:0;int n;long lastUi=0;
+      while((n=in.read(buf))>0){out.write(buf,0,n);done+=n;
+        packPct=GameLogic.downloadPct(done,total);
+        if(System.currentTimeMillis()-lastUi>600){lastUi=System.currentTimeMillis();
+          packStatus.put(pk.id,"Downloading "+packPct+"% ("+GameLogic.sizeLabel(done)+")");
+          if(overlay!=null)overlay.postInvalidate();}}
+      out.close();in.close();
+      // SHA-256 verify (when manifest hash known)
+      if(pk.sha256!=null&&pk.sha256.length()==64){
+        String h=sha256(part);
+        if(!h.equalsIgnoreCase(pk.sha256)){part.delete();
+          throw new IOException("Checksum mismatch — download again");}}
+      if(zip.exists())zip.delete();
+      if(!part.renameTo(zip))throw new IOException("Could not finish file");
+      // unzip into packs/<id>/
+      java.io.File dest=new java.io.File(dir,pk.id);dest.mkdirs();
+      java.util.zip.ZipInputStream zin=new java.util.zip.ZipInputStream(
+        new java.io.BufferedInputStream(new java.io.FileInputStream(zip)));
+      java.util.zip.ZipEntry e;byte[] zb=new byte[1<<16];
+      while((e=zin.getNextEntry())!=null){
+        java.io.File f=new java.io.File(dest,e.getName());
+        String canon=f.getCanonicalPath();
+        if(!canon.startsWith(dest.getCanonicalPath()))continue; // zip-slip guard
+        if(e.isDirectory()){f.mkdirs();continue;}
+        f.getParentFile().mkdirs();
+        java.io.FileOutputStream zo=new java.io.FileOutputStream(f);int zn;
+        while((zn=zin.read(zb))>0)zo.write(zb,0,zn);zo.close();}
+      zin.close();
+      new java.io.FileOutputStream(new java.io.File(dest,".installed")).close();
+      zip.delete();
+      packStatus.put(pk.id,"Installed ✓");
+      runOnUiThread(()->toast("✓ "+pk.label+" installed — restart game to load new assets"));
+    }catch(Exception ex){
+      packStatus.put(pk.id,"Failed: "+ex.getMessage()+" (tap to resume)");
+      runOnUiThread(()->toast("⬇ "+pk.label+" failed: "+ex.getMessage()+" — tap again to resume"));
+    }finally{packDownloading="";packPct=0;if(overlay!=null)overlay.postInvalidate();}}).start();}
+  String sha256(java.io.File f)throws Exception{
+    java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
+    java.io.InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(f));
+    byte[] b=new byte[1<<16];int n;while((n=in.read(b))>0)md.update(b,0,n);in.close();
+    StringBuilder sb=new StringBuilder();
+    for(byte x:md.digest())sb.append(String.format("%02x",x));return sb.toString();}
+  // ambient audio from pack (looping, context-aware), falls back to bundled sfx
+  void updateAmbientPack(){
+    if(!packInstalled("audio")||screen!=S_GAME)return;
+    long now=System.currentTimeMillis();if(now-lastAmbientCheck<4000)return;lastAmbientCheck=now;
+    String want;
+    WorldData.Region r=nearestRegion();
+    if(weather==1||weather==4)want="rain_roof";
+    else if(vehicle==1)want="train_ride";
+    else if(vehicle==2||voyageRoute>=0)want="sea_shore";
+    else if(inside)want="cafe_room";
+    else if(timeOfDay>20.5||timeOfDay<5.5)want="night_crickets";
+    else if(r.biome==0||r.biome==8)want="city_street";
+    else if(waterDepth>0.1)want="river_stream";
+    else want="birds_dawn";
+    if(want.equals(ambientName)&&ambientPlayer!=null&&ambientPlayer.isPlaying())return;
+    try{java.io.File f=new java.io.File(packDir(),"audio/audio/"+want+".ogg");
+      if(!f.exists())f=new java.io.File(packDir(),"audio/"+want+".ogg");
+      if(!f.exists())return;
+      if(ambientPlayer!=null){ambientPlayer.release();}
+      ambientPlayer=new MediaPlayer();ambientPlayer.setDataSource(f.getAbsolutePath());
+      ambientPlayer.setLooping(true);ambientPlayer.setVolume(0.5f,0.5f);
+      ambientPlayer.prepare();if(sfxOn)ambientPlayer.start();ambientName=want;
+    }catch(Exception ignored){}}
 
   // ---------- update ----------
   void checkUpdate(boolean manual){new Thread(()->{try{
@@ -167,7 +275,7 @@ public class MainActivity extends Activity {
       b.append(n=='n'?'\n':n);}else if(ch=='"')break;else b.append(ch);}return b.toString();}
   void showUpdateBox(){dialogTitle="Update available: "+updateTag;
     dialogBody="A new Sakura & Jade is ready.\n\n"+(updateNotes.length()>500?updateNotes.substring(0,500):updateNotes)+
-      "\n\nTap Download & Install — your save, cars and missions stay.";
+      "\n\n⚠ v3 is a BIG graphics update: base APK + optional asset packs (GB range, Wi-Fi recommended).\nTap Download & Install — your save, cars and missions stay.";
     dialogBtns=Arrays.asList(new String[]{"Download & Install","update_now"},new String[]{"Later","dialog_close"});
     prevScreen=screen;screen=S_DIALOG;overlay.invalidate();}
   void notifyUpdate(){try{NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -208,6 +316,23 @@ public class MainActivity extends Activity {
     else if(a.equals("set_hdr")){hdrColour=!hdrColour;toast("HDR-like colour "+(hdrColour?"ON":"OFF"));save();}
     else if(a.equals("set_refl")){reflQuality=(reflQuality+1)%3;
       toast("Reflections: "+new String[]{"Low","Ray-traced-look (approx.)","Ultra ray-traced-look (approx.)"}[reflQuality]);save();}
+    else if(a.equals("gfx_mode")){gfxMode=(gfxMode+1)%5;int[] pr=GameLogic.gfxPreset(gfxMode,resTarget,fpsTarget);
+      resTarget=pr[0];fpsTarget=pr[1];dynScale=1.0;
+      toast("Graphics: "+GameLogic.GFX_NAMES[gfxMode]+" — target "+(resTarget>=2160?"4K":resTarget+"p")+" @"+fpsTarget+
+        "fps (actual shown live; sustained depends on GPU/heat)");save();}
+    else if(a.equals("res_target")){resTarget=GameLogic.nextRes(resTarget);gfxMode=GameLogic.GFX_CUSTOM;dynScale=1.0;
+      toast("Render resolution target: "+(resTarget>=2160?"4K 3840x2160 (supersampled)":resTarget+"p"));save();}
+    else if(a.equals("fps_target")){fpsTarget=GameLogic.nextFps(fpsTarget);gfxMode=GameLogic.GFX_CUSTOM;
+      toast("Frame-rate target: "+fpsTarget+" fps (actual fps shown live)");save();}
+    else if(a.equals("dyn_res")){dynRes=!dynRes;if(!dynRes)dynScale=1.0;
+      toast("Dynamic resolution "+(dynRes?"ON — auto-scales to hold "+fpsTarget+"fps":"OFF — fixed "+resTarget+"p"));save();}
+    else if(a.equals("fps_counter")){showFps=!showFps;toast("FPS counter + frame graph "+(showFps?"ON":"OFF"));save();}
+    else if(a.equals("vsync")){vsyncOn=!vsyncOn;toast("VSync / frame pacing "+(vsyncOn?"ON":"OFF"));save();}
+    else if(a.equals("settings_page")){settingsPage=1-settingsPage;}
+    else if(a.equals("pack_tex"))downloadPack(GameLogic.PACKS[0]);
+    else if(a.equals("pack_models"))downloadPack(GameLogic.PACKS[1]);
+    else if(a.equals("pack_audio"))downloadPack(GameLogic.PACKS[2]);
+    else if(a.equals("pack_all")){downloadPack(GameLogic.PACKS[0]);downloadPack(GameLogic.PACKS[1]);downloadPack(GameLogic.PACKS[2]);}
     else if(a.equals("detail_audit")){screen=S_AUDIT;auditScroll=0;}
     else if(a.equals("audit_next"))auditScroll+=9;
     else if(a.equals("audit_prev"))auditScroll=Math.max(0,auditScroll-9);
@@ -1104,23 +1229,51 @@ public class MainActivity extends Activity {
       btn(c,W*0.07f,H-u*2.6f,u*9,u*1.7f,"🎨 Paint","paint",0xFFDB2777);
       btn(c,W/2-u*4.5f,H-u*2.6f,u*9,u*1.7f,"🔧 Tune 1,500","tune",0xFF0369A1);
       btn(c,W*0.93f-u*9,H-u*2.6f,u*9,u*1.7f,"🔧 Repair","repair",0xFF991B1B);}
-    void drawSettings(Canvas c){bg(c,0xFF0B1220,0xFF111827);header(c,"Settings","Everything here works instantly and is saved");
-      float x=W/2-u*9,w=u*18,y=H*0.235f,bh=u*1.42f;
-      btn(c,x,y,w,bh,"Graphics quality: "+new String[]{"Low","Medium","High"}[quality]+" (view "+viewDist()+" m)","set_quality",0xFF0369A1);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"Music: "+(musicOn?"ON":"OFF"),"set_music",0xFF0F766E);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"Sound effects: "+(sfxOn?"ON":"OFF"),"set_sfx",0xFF0F766E);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"Invert camera Y: "+(invertY?"ON":"OFF"),"set_invert",0xFF334155);y+=bh+u*0.32f;
-      btn(c,x,y,w/2-u*0.25f,bh,"Sensitivity −","sens_down",0xFF334155);
-      btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Sensitivity + ("+sens+")","sens_up",0xFF334155);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"AI-upscale style render scale: "+renderScale+"% (not DLSS)","set_rscale",0xFF155E75);y+=bh+u*0.32f;
-      btn(c,x,y,w/2-u*0.25f,bh,"Frame pacing: "+framePacing+" fps","set_pacing",0xFF155E75);
-      btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Sharpening: "+(sharpen?"ON":"OFF"),"set_sharpen",0xFF155E75);y+=bh+u*0.32f;
-      btn(c,x,y,w/2-u*0.25f,bh,"HDR-like colour: "+(hdrColour?"ON":"OFF"),"set_hdr",0xFF7C3AED);
-      btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Reflections: "+new String[]{"Low","RT-look","RT-look Ultra"}[reflQuality],"set_refl",0xFF7C3AED);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"🔍 Detail Audit checklist","detail_audit",0xFF0F766E);y+=bh+u*0.32f;
-      btn(c,x,y,w,bh,"Check for updates (v"+VERSION+")","update_check",0xFF1D4ED8);y+=bh+u*0.45f;
-      btn(c,x,y,w,bh,"Reset save…","reset_save",0xFF991B1B);y+=bh+u*0.7f;
-      btn(c,x,y,w,bh,"Back","back_title",0xFF334155);}
+    void drawSettings(Canvas c){bg(c,0xFF0B1220,0xFF111827);
+      header(c,"Settings","Live: "+GameLogic.resLabel(actualRenderW,actualRenderH)+" @ "+String.format(Locale.US,"%.0f",actualFps)
+        +" fps ("+String.format(Locale.US,"%.1f",frameMsAvg)+" ms) — actual, never fake-labelled");
+      float x=W/2-u*10.5f,w=u*21,y=H*0.225f,bh=u*1.34f;
+      if(settingsPage==0){
+        btn(c,x,y,w,bh,"🎮 Graphics mode: "+GameLogic.GFX_NAMES[gfxMode],"gfx_mode",0xFFE11D63);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"Resolution: "+(resTarget>=2160?"4K 3840x2160":resTarget+"p"),"res_target",0xFF0369A1);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Frame rate: "+fpsTarget+" fps","fps_target",0xFF0369A1);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"Dynamic resolution: "+(dynRes?"ON ("+Math.round(dynScale*100)+"%)":"OFF"),"dyn_res",0xFF155E75);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"VSync/pacing: "+(vsyncOn?"ON":"OFF"),"vsync",0xFF155E75);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"FPS counter+graph: "+(showFps?"ON":"OFF"),"fps_counter",0xFF155E75);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Quality/view: "+new String[]{"Low","Medium","High"}[quality]+" "+viewDist()+" m","set_quality",0xFF0369A1);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"HDR-like colour: "+(hdrColour?"ON":"OFF"),"set_hdr",0xFF7C3AED);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Reflections: "+new String[]{"Low","RT-look","RT-look Ultra"}[reflQuality],"set_refl",0xFF7C3AED);y+=bh+u*0.3f;
+        // frame-time graph
+        panel(c,x,y,w,u*2.6f);
+        txtN(c,"Frame time (ms) — target "+String.format(Locale.US,"%.1f",1000.0/Math.max(1,fpsTarget))+" ms @"+fpsTarget+"fps"
+          +(thermalStatus>=2?"  🌡 Thermal level "+thermalStatus+" — resolution capped, notice shown":""),
+          x+u*0.5f,y+u*0.75f,u*0.72f,0xFFBFEFFF,Paint.Align.LEFT);
+        float gw=w-u*1.0f,gh=u*1.5f,gy=y+u*2.35f;
+        p.setStrokeWidth(2.5f);
+        for(int i=1;i<frameGraph.length;i++){
+          float v1=Math.min(50,frameGraph[(frameGraphIdx+i-1)%frameGraph.length]);
+          float v2=Math.min(50,frameGraph[(frameGraphIdx+i)%frameGraph.length]);
+          p.setColor(v2>1000.0/fpsTarget*1.4?0xFFEF4444:0xFF34D399);
+          c.drawLine(x+u*0.5f+gw*(i-1)/89f,gy-v1/50f*gh,x+u*0.5f+gw*i/89f,gy-v2/50f*gh,p);}
+        p.setStrokeWidth(1f);y+=u*2.6f+u*0.3f;
+        txtN(c,"Sustained 4K+120 depends on GPU/heat — Auto/Performance modes hold fps by scaling resolution honestly.",
+          W/2,y+u*0.55f,u*0.72f,0xFFFDE68A,Paint.Align.CENTER);y+=u*1.05f;
+      }else{
+        btn(c,x,y,w,bh,"Music: "+(musicOn?"ON":"OFF"),"set_music",0xFF0F766E);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"Sound effects: "+(sfxOn?"ON":"OFF"),"set_sfx",0xFF0F766E);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Invert camera Y: "+(invertY?"ON":"OFF"),"set_invert",0xFF334155);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"Sensitivity −","sens_down",0xFF334155);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Sensitivity + ("+sens+")","sens_up",0xFF334155);y+=bh+u*0.3f;
+        btn(c,x,y,w,bh,"⬇ Textures 4K + Sky: "+packStatusText(GameLogic.PACKS[0]),"pack_tex",0xFFB45309);y+=bh+u*0.3f;
+        btn(c,x,y,w,bh,"⬇ Models pack: "+packStatusText(GameLogic.PACKS[1]),"pack_models",0xFFB45309);y+=bh+u*0.3f;
+        btn(c,x,y,w,bh,"⬇ Ambient audio pack: "+packStatusText(GameLogic.PACKS[2]),"pack_audio",0xFFB45309);y+=bh+u*0.3f;
+        btn(c,x,y,w,bh,"⬇ Download ALL asset packs (big — Wi-Fi)","pack_all",0xFFE11D63);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"🔍 Detail Audit","detail_audit",0xFF0F766E);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Check updates v"+VERSION,"update_check",0xFF1D4ED8);y+=bh+u*0.3f;
+        btn(c,x,y,w,bh,"Reset save…","reset_save",0xFF991B1B);y+=bh+u*0.3f;
+      }
+      btn(c,x,y,w/2-u*0.25f,bh,settingsPage==0?"More settings ▶":"◀ Graphics","settings_page",0xFF334155);
+      btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Back","back_title",0xFF334155);}
     void drawHelp(Canvas c){bg(c,0xFF0B1D33,0xFF0B2A1E);header(c,"How to Play","Real size: 1 unit = 1 metre • Eye 1.65 m • Lane 3.5 m • Door 2.1 m");
       panel(c,W*0.07f,H*0.24f,W*0.86f,H*0.58f);
       wrap(c,"• Left joystick: walk / steer boat. Drag right side: look around.\n"+
@@ -1249,7 +1402,12 @@ public class MainActivity extends Activity {
       {"✓","Tax + case + travel ban system","Notices, pay tax/fines, lawyer/court clears case"},
       {"✓","Secret places + secret missions","12 hidden places, unmarked until found, collectibles"},
       {"✓","Mission size tiers SMALL/MED/BIG","Small jobs, medium, big multi-stage finales"},
-      {"✓","Cross-country story finale","Ferry/flight + passport joins both arcs"}};
+      {"✓","Cross-country story finale","Ferry/flight + passport joins both arcs"},
+      {"✓","4K render + 120fps modes","Auto/Perf120/Quality4K/4K+120/Custom, live actual res+fps"},
+      {"✓","Dynamic resolution + thermal cap","Auto-scale holds fps, heat drop with notice, never silent"},
+      {"✓","FPS counter + frame-time graph","Settings + HUD debug, honest live values"},
+      {"✓","Big asset packs (CC0 4K/models/audio)","In-game downloader: size/progress/resume/SHA-256"},
+      {"◐","Sustained 4K120 on phone","Selectable; sustained rate depends on GPU/heat (live fps shown)"}};
     void drawAudit(Canvas c){bg(c,0xFF071526,0xFF0B2A1E);
       header(c,"🔍 Detail Audit","Self-audited vs GTA VI + Forza Horizon 6 + MSFS 2024  •  ✓ done  ◐ simplified (honest)");
       if(auditScroll>=AUDIT.length)auditScroll=0;
@@ -1287,6 +1445,10 @@ public class MainActivity extends Activity {
       WorldData.Region r=nearestRegion();
       float infoW=Math.min(u*12.5f,W*0.34f);
       pill(c,u*0.55f,u*0.55f,infoW,u*2.15f,0xB30B1220);
+      if(showFps){pill(c,W/2-u*6.4f,u*0.45f,u*12.8f,u*1.55f,0xB30B1220);
+        txtN(c,String.format(Locale.US,"%.0f fps  %.1f ms  %s  dyn %d%%",actualFps,frameMsAvg,
+          GameLogic.resLabel(actualRenderW,actualRenderH),Math.round(dynScale*100)),
+          W/2,u*1.5f,u*0.78f,actualFps>=fpsTarget*0.9?0xFF6EE7B7:0xFFFDE68A,Paint.Align.CENTER);}
       String loc=(mode==0?"🇯🇵 ":"🇨🇳 ")+r.name;
       txt(c,loc,u*1.05f,u*1.42f,fit(c,loc,infoW-u*0.9f,u*0.88f),0xFFFFFFFF,Paint.Align.LEFT);
       int hh=(int)timeOfDay,mm=(int)((timeOfDay-hh)*60);
@@ -1446,11 +1608,17 @@ public class MainActivity extends Activity {
     // 13 corrugated 14 foliage alpha 15 cherry alpha
     static final int T_ASPHALT=0,T_CONCRETE=1,T_PLASTER=2,T_BRICK=3,T_WOOD=4,T_ROOF=5,
       T_STONE=6,T_GRASS=7,T_SAND=8,T_DIRT=9,T_METAL=10,T_FLOOR=11,T_MARBLE=12,T_CORR=13,
-      T_LEAF=14,T_CHERRY=15;
+      T_LEAF=14,T_CHERRY=15,T_COBBLE=16,T_ROCK=17,T_SNOW=18,T_GRAVEL=19,T_WOODFLOOR=20,
+      T_BAMBOO=21,T_CONCWALL=22,T_SHOJI=23;
     // metres covered by one texture tile repeat (real-size surface scale)
-    final float[] TEX_SCALE={7f,5f,6f,4.5f,4f,3.2f,5f,5f,8f,6f,4f,5f,6f,4f,3.4f,3.4f};
+    final float[] TEX_SCALE={7f,5f,6f,4.5f,4f,3.2f,5f,5f,8f,6f,4f,5f,6f,4f,3.4f,3.4f,4f,9f,7f,5f,4.5f,3.6f,6f,3f};
     int curTex=-1; float curRough=0.88f;
-    int prog,depthProg,skyProg,postProg,brightProg,blurProg;
+    int prog,depthProg,skyProg,postProg,brightProg,blurProg,modelProg;
+    int diffArray=0,normArray=0,skyDayTex=0,skyDuskTex=0,skyNightTex=0;
+    boolean packTexOn=false,skyOn=false;
+    long lastFrameNs=0,lastDynMs=0; double fpsEma=60;
+    final class GltfModel{FloatBuffer vb;IntBuffer ib;int count,tex;float scale=1,baseY=0;}
+    final java.util.Map<String,GltfModel> models=new HashMap<>();
     int atlasTex=0,shadowTex=0,shadowFbo=0,sceneTex=0,sceneDepth=0,sceneFbo=0;
     int bloomTexA=0,bloomTexB=0,bloomFboA=0,bloomFboB=0,fboW=0,fboH=0;
     boolean hdrFbo=false;
@@ -1472,7 +1640,8 @@ public class MainActivity extends Activity {
       "in vec3 vCol;in vec3 vNorm;in vec3 vPos;in vec2 vUv;in float vType;in float vTex;in float vRough;in vec4 vShadow;"+
       "uniform vec3 uSun;uniform vec3 uSunCol;uniform vec3 uSkyAmb;uniform vec3 uGndAmb;"+
       "uniform vec3 uFogCol;uniform vec2 uFogDist;uniform float uTime;uniform vec3 uCam;uniform vec3 uGrade;"+
-      "uniform sampler2D uAtlas;uniform sampler2D uShadow;uniform float uShadowOn;out vec4 frag;"+
+      "uniform sampler2D uAtlas;uniform sampler2D uShadow;uniform float uShadowOn;uniform float uExposure;"+
+      "uniform sampler2DArray uDiffArr;uniform sampler2DArray uNormArr;uniform float uPackOn;out vec4 frag;"+
       "vec2 tileUv(float tile,vec2 uv){float tx=mod(tile,4.0);float ty=floor(tile/4.0);"+
       "vec2 f=fract(uv);f=0.012+f*0.976;return vec2((tx+f.x)*0.25,(ty+1.0-f.y)*0.25);}"+
       "float shadowFac(){if(uShadowOn<0.5)return 1.0;vec3 sc=vShadow.xyz/vShadow.w*0.5+0.5;"+
@@ -1482,15 +1651,26 @@ public class MainActivity extends Activity {
       "for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){"+
       "float d=texture(uShadow,sc.xy+vec2(float(i),float(j))*texel).r;"+
       "sum+=(sc.z-bias>d)?0.0:1.0;}return sum/9.0;}"+
-      "void main(){vec3 n=normalize(vNorm);if(!gl_FrontFacing)n=-n;"+
+      "void main(){vec3 n=normalize(vNorm);if(!gl_FrontFacing)n=-n;float rough=vRough;"+
       "vec3 albedo=vCol;float alpha=1.0;"+
-      "if(vTex>-0.5){vec4 tx=texture(uAtlas,tileUv(vTex,vUv));"+
-      "if(vTex>13.5){if(tx.a<0.42)discard;alpha=1.0;albedo=tx.rgb*1.25;}"+
-      "else albedo=tx.rgb*mix(vec3(1.15),vCol*1.6,0.38);"+
-      // cheap bump from texture luminance gradient
-      "float lum=dot(tx.rgb,vec3(0.333));float bx=dFdx(lum);float by=dFdy(lum);"+
-      "n=normalize(n+vec3(bx,by,bx)*1.4);}"+
-      "vec3 vd=normalize(uCam-vPos);float rough=vRough;"+
+      "if(vTex>-0.5){vec4 tx;float roughMap=-1.0;"+
+      "if(uPackOn>0.5){tx=texture(uDiffArr,vec3(vUv,vTex));"+
+      "vec4 nm=texture(uNormArr,vec3(vUv,vTex));roughMap=nm.a;"+
+      "vec3 tn=nm.rgb*2.0-1.0;"+
+      "vec3 q0=dFdx(vPos);vec3 q1=dFdy(vPos);vec2 st0=dFdx(vUv);vec2 st1=dFdy(vUv);"+
+      "float det=st0.x*st1.y-st1.x*st0.y;"+
+      "if(abs(det)>1e-9){vec3 tang=normalize((q0*st1.y-q1*st0.y)/det);"+
+      "vec3 bitan=normalize(cross(n,tang));"+
+      "n=normalize(tang*tn.x+bitan*tn.y+n*max(tn.z,0.15));}}"+
+      "else if(vTex<15.5)tx=texture(uAtlas,tileUv(vTex,vUv));"+
+      "else tx=vec4(vCol,1.0);"+
+      "if(vTex>13.5&&vTex<15.5){if(tx.a<0.42)discard;alpha=1.0;albedo=tx.rgb*1.2;}"+
+      "else{albedo=tx.rgb*mix(vec3(1.06),vCol*1.35,(vTex>6.5&&vTex<7.5)||(vTex>16.5&&vTex<18.5)?0.62:0.24);"+
+      "if(vTex>16.5&&vTex<17.5)albedo=mix(albedo,vec3(dot(albedo,vec3(0.333)))*vec3(0.92,0.98,1.10),0.62);}"+
+      "if(roughMap>=0.0)rough=mix(rough,roughMap,0.75);"+
+      "if(uPackOn<0.5){float lum=dot(tx.rgb,vec3(0.333));"+
+      "n=normalize(n+vec3(dFdx(lum),dFdy(lum),dFdx(lum))*1.2);}}"+
+      "vec3 vd=normalize(uCam-vPos);"+
       // building windows overlay (type 1): framed glass, lit at dusk/night
       "if(vType>0.5&&vType<1.5&&abs(n.y)<0.55){vec2 g=vec2((vPos.x+vPos.z)/3.1,vPos.y/3.0);"+
       "vec2 f=fract(g);float win=step(0.30,f.x)*step(f.x,0.72)*step(0.38,f.y)*step(f.y,0.80);"+
@@ -1527,7 +1707,7 @@ public class MainActivity extends Activity {
       "float d=distance(uCam,vPos);float f=smoothstep(uFogDist.x,uFogDist.y,d);"+
       "float hf=exp(-max(vPos.y,0.0)*0.012)*0.25*smoothstep(60.0,700.0,d);"+
       "col=mix(col,uFogCol,clamp(f+hf,0.0,1.0)*alpha);"+
-      "frag=vec4(col,alpha);}";
+      "frag=vec4(col*uExposure,alpha);}";
     final String DEPTH_VS="#version 300 es\nlayout(location=0) in vec3 aPos;"+
       "layout(location=3) in vec2 aUv;layout(location=4) in float aType;layout(location=5) in float aTex;"+
       "uniform mat4 uLightMVP;uniform float uTime;out vec2 vUv;out float vTex;out float vType;"+
@@ -1539,13 +1719,14 @@ public class MainActivity extends Activity {
       "vec2 tileUv(float tile,vec2 uv){float tx=mod(tile,4.0);float ty=floor(tile/4.0);"+
       "vec2 f=fract(uv);f=0.012+f*0.976;return vec2((tx+f.x)*0.25,(ty+1.0-f.y)*0.25);}"+
       "void main(){if((vType>7.5&&vType<8.5)||vType>9.5)discard;"+
-      "if(vTex>13.5&&texture(uAtlas,tileUv(vTex,vUv)).a<0.5)discard;}";
+      "if(vTex>13.5&&vTex<15.5&&texture(uAtlas,tileUv(vTex,vUv)).a<0.5)discard;}";
     final String SKY_VS="#version 300 es\nlayout(location=0) in vec3 aPos;"+
       "uniform mat4 uInvVP;out vec3 vDir;"+
       "void main(){vec4 wp=uInvVP*vec4(aPos.xy,1.0,1.0);vDir=wp.xyz/wp.w;"+
       "gl_Position=vec4(aPos.xy,0.99999,1.0);}";
     final String SKY_FS="#version 300 es\nprecision highp float;in vec3 vDir;"+
       "uniform vec3 uSun;uniform vec3 uCam;uniform float uTime;uniform vec3 uFogCol;out vec4 frag;"+
+      "uniform sampler2D uSkyDay;uniform sampler2D uSkyDusk;uniform sampler2D uSkyNight;uniform float uSkyOn;"+
       "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}"+
       "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);"+
       "return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}"+
@@ -1556,7 +1737,11 @@ public class MainActivity extends Activity {
       "vec3 hor=mix(vec3(0.10,0.10,0.18),vec3(0.72,0.82,0.92),smoothstep(-0.05,0.5,sunH));"+
       "float warm=pow(max(dot(dir,sun),0.0),3.0)*smoothstep(0.45,0.02,abs(sunH-0.08));"+
       "hor=mix(hor,vec3(1.05,0.52,0.26),warm*0.85);"+
-      "vec3 col=mix(hor,zen,pow(clamp(h,0.0,1.0),0.55));"+
+       "vec3 col=mix(hor,zen,pow(clamp(h,0.0,1.0),0.55));"+
+      "if(uSkyOn>0.5){vec2 equi=vec2(atan(dir.z,dir.x)/6.28318+0.5,acos(clamp(dir.y,-1.0,1.0))/3.14159);"+
+      "vec3 sd=texture(uSkyDay,equi).rgb;vec3 sk=texture(uSkyDusk,equi).rgb;vec3 sn=texture(uSkyNight,equi).rgb;"+
+      "vec3 skyTex=sunH>0.22?mix(sk,sd,smoothstep(0.22,0.55,sunH)):mix(sn,sk,smoothstep(-0.12,0.22,sunH));"+
+      "col=mix(col,skyTex*1.05,smoothstep(-0.04,0.05,h));}"+
       "col=mix(col,uFogCol,smoothstep(0.06,-0.08,h));"+
       "float sd=max(dot(dir,sun),0.0);"+
       "col+=vec3(1.2,0.85,0.55)*pow(sd,350.0)*3.2;"+      // sun disc
@@ -1619,6 +1804,9 @@ public class MainActivity extends Activity {
       quadBuf=ByteBuffer.allocateDirect(quadVerts.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
       quadBuf.put(quadVerts);quadBuf.position(0);
       atlasTex=loadAtlas();makeShadowFbo();
+      modelProg=makeProg(MODEL_VS,MODEL_FS);
+      try{loadPackTextures();loadPackSky();loadPackModels();}catch(Exception e){
+        android.util.Log.e("SakuraJade","pack load: "+e.getMessage());}
       String ext=GLES30.glGetString(GLES30.GL_EXTENSIONS);
       hdrFbo=ext!=null&&ext.contains("GL_EXT_color_buffer_float");
     }
@@ -1668,6 +1856,312 @@ public class MainActivity extends Activity {
       GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,
         GLES30.GL_TEXTURE_2D,id[0],0);
       return fb[0];}
+
+    // ===== v3 asset pack loading (CC0 textures / sky / glTF models) =====
+    final String MODEL_VS="#version 300 es\n"+
+      "layout(location=0) in vec3 aPos;layout(location=1) in vec3 aNorm;layout(location=2) in vec2 aUv;"+
+      "uniform mat4 uMVP;uniform mat4 uModel;out vec3 vPos;out vec3 vNorm;out vec2 vUv;"+
+      "void main(){vec4 wp=uModel*vec4(aPos,1.0);vPos=wp.xyz;"+
+      "vNorm=mat3(uModel)*aNorm;vUv=aUv;gl_Position=uMVP*wp;}";
+    final String MODEL_FS="#version 300 es\nprecision highp float;"+
+      "in vec3 vPos;in vec3 vNorm;in vec2 vUv;"+
+      "uniform sampler2D uTex;uniform float uHasTex;uniform vec3 uSun;uniform vec3 uSunCol;"+
+      "uniform vec3 uSkyAmb;uniform vec3 uFogCol;uniform vec2 uFogDist;uniform vec3 uCam;out vec4 frag;"+
+      "void main(){vec4 tx=uHasTex>0.5?texture(uTex,vUv):vec4(0.75,0.72,0.68,1.0);"+
+      "if(tx.a<0.35)discard;vec3 n=normalize(vNorm);if(!gl_FrontFacing)n=-n;"+
+      "float diff=max(dot(n,normalize(uSun)),0.0);"+
+      "vec3 col=tx.rgb*(uSkyAmb+uSunCol*diff);"+
+      "vec3 vd=normalize(uCam-vPos);vec3 hv=normalize(normalize(uSun)+vd);"+
+      "col+=uSunCol*pow(max(dot(n,hv),0.0),42.0)*0.18*diff;"+
+      "float d=distance(uCam,vPos);col=mix(col,uFogCol,smoothstep(uFogDist.x,uFogDist.y,d));"+
+      "frag=vec4(col,1.0);}";
+    java.io.File findPackFile(String pack,String sub){
+      java.io.File a=new java.io.File(packDir(),pack+"/"+sub);
+      if(a.exists())return a;
+      java.io.File b=new java.io.File(packDir(),sub);
+      return b.exists()?b:a;}
+    Bitmap decodeScaled(java.io.File f,int maxDim){
+      BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+      BitmapFactory.decodeFile(f.getAbsolutePath(),o);
+      int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>maxDim)sample*=2;
+      BitmapFactory.Options o2=new BitmapFactory.Options();o2.inSampleSize=sample;
+      Bitmap bmp=BitmapFactory.decodeFile(f.getAbsolutePath(),o2);
+      if(bmp!=null&&(bmp.getWidth()!=maxDim||bmp.getHeight()!=maxDim)){
+        Bitmap sc=Bitmap.createScaledBitmap(bmp,maxDim,maxDim,true);
+        if(sc!=bmp)bmp.recycle();bmp=sc;}
+      return bmp;}
+    void texSubImage3D(int layer,Bitmap bmp){
+      int w=bmp.getWidth(),h=bmp.getHeight();
+      int[] pix=new int[w*h];bmp.getPixels(pix,0,w,0,0,w,h);
+      ByteBuffer bb=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder());
+      for(int c:pix){bb.put((byte)((c>>16)&255));bb.put((byte)((c>>8)&255));
+        bb.put((byte)(c&255));bb.put((byte)((c>>24)&255));}
+      bb.position(0);
+      GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY,0,0,0,layer,w,h,1,
+        GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,bb);}
+    void loadPackTextures(){
+      if(!packInstalled("tex"))return;
+      String[] names={"asphalt","concrete","plaster","brick","wood","roof","stone","grass",
+        "sand","dirt","metal","tatami","marble","corrugated","foliage","cherry","cobble","rock",
+        "snow","gravel","woodfloor","bamboo","concretewall","shoji"};
+      int layers=24,diffSize=2048,normSize=1024;
+      int[] ids=new int[2];GLES30.glGenTextures(2,ids,0);
+      diffArray=ids[0];normArray=ids[1];
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,diffArray);
+      GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,1,GLES30.GL_RGBA8,diffSize,diffSize,layers);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,normArray);
+      GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,1,GLES30.GL_RGBA8,normSize,normSize,layers);
+      int loaded=0;
+      for(int i=0;i<layers;i++){
+        String base="tex/"+i+"_"+names[i];
+        java.io.File df=findPackFile("tex",base+"_diff.jpg");
+        if(!df.exists())df=findPackFile("tex",base+"_diff.png");
+        java.io.File nf=findPackFile("tex",base+"_nor.jpg");
+        java.io.File rf=findPackFile("tex",base+"_rough.jpg");
+        if(!df.exists())continue;
+        Bitmap db=decodeScaled(df,diffSize);
+        if(db!=null){GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,diffArray);
+          texSubImage3D(i,db);
+          db.recycle();loaded++;}
+        Bitmap nb=nf.exists()?decodeScaled(nf,normSize):null;
+        Bitmap rb=rf.exists()?decodeScaled(rf,normSize):null;
+        if(nb!=null){
+          if(rb!=null){ // pack roughness into normal alpha
+            int w=nb.getWidth(),h=nb.getHeight();
+            int[] np=new int[w*h],rp=new int[w*h];
+            nb.getPixels(np,0,w,0,0,w,h);rb.getPixels(rp,0,w,0,0,w,h);
+            for(int k=0;k<np.length;k++)np[k]=(rp[k]&0xFF0000)|(np[k]&0x00FFFFFF);
+            nb.setPixels(np,0,w,0,0,w,h);rb.recycle();}
+          GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,normArray);
+          texSubImage3D(i,nb);nb.recycle();}
+      }
+      for(int id:new int[]{diffArray,normArray}){
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D_ARRAY);}
+      packTexOn=loaded>=16;
+      android.util.Log.i("SakuraJade","pack textures loaded: "+loaded+"/24");}
+    int loadSkyTex(String name){
+      java.io.File f=findPackFile("tex","tex/"+name);
+      if(!f.exists())f=findPackFile("tex",name);
+      if(!f.exists())return 0;
+      Bitmap bmp=BitmapFactory.decodeFile(f.getAbsolutePath());
+      if(bmp==null)return 0;
+      int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+      GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,bmp,0);bmp.recycle();
+      return id[0];}
+    void loadPackSky(){
+      if(!packInstalled("tex"))return;
+      skyDayTex=loadSkyTex("sky_day.jpg");skyDuskTex=loadSkyTex("sky_dusk.jpg");
+      skyNightTex=loadSkyTex("sky_night.jpg");
+      skyOn=skyDayTex!=0&&skyDuskTex!=0&&skyNightTex!=0;}
+    // --- minimal glTF loader (static meshes, external bin + images) ---
+    byte[] readAll(java.io.File f)throws Exception{
+      java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();
+      java.io.InputStream in=new java.io.FileInputStream(f);byte[] b=new byte[65536];int n;
+      while((n=in.read(b))>0)o.write(b,0,n);in.close();return o.toByteArray();}
+    GltfModel loadGltf(java.io.File dir,String name,float targetH){
+      try{
+        java.io.File gf=new java.io.File(dir,name+".gltf");
+        if(!gf.exists()){java.io.File[] fs=dir.listFiles((d,n)->n.endsWith(".gltf"));
+          if(fs==null||fs.length==0)return null;gf=fs[0];}
+        org.json.JSONObject root=new org.json.JSONObject(new String(readAll(gf),"UTF-8"));
+        org.json.JSONArray buffers=root.getJSONArray("buffers");
+        byte[][] bufs=new byte[buffers.length()][];
+        for(int i=0;i<buffers.length();i++){
+          String uri=buffers.getJSONObject(i).optString("uri","");
+          bufs[i]=readAll(new java.io.File(dir,java.net.URLDecoder.decode(uri,"UTF-8")));}
+        org.json.JSONArray views=root.getJSONArray("bufferViews");
+        org.json.JSONArray accs=root.getJSONArray("accessors");
+        org.json.JSONArray meshes=root.getJSONArray("meshes");
+        org.json.JSONArray mats=root.optJSONArray("materials");
+        org.json.JSONArray images=root.optJSONArray("images");
+        org.json.JSONArray textures=root.optJSONArray("textures");
+        // collect all primitives into one interleaved buffer (pos3 norm3 uv2)
+        java.util.ArrayList<Float> vertsL=new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> idxL=new java.util.ArrayList<>();
+        int texId=0;float minY=1e9f,maxY=-1e9f;
+        for(int mi=0;mi<meshes.length();mi++){
+          org.json.JSONArray prims=meshes.getJSONObject(mi).getJSONArray("primitives");
+          for(int pi=0;pi<prims.length();pi++){
+            org.json.JSONObject prim=prims.getJSONObject(pi);
+            org.json.JSONObject at=prim.getJSONObject("attributes");
+            float[] pos=readAccessor(accs,views,bufs,at.getInt("POSITION"),3);
+            float[] nor=at.has("NORMAL")?readAccessor(accs,views,bufs,at.getInt("NORMAL"),3):null;
+            float[] uv=at.has("TEXCOORD_0")?readAccessor(accs,views,bufs,at.getInt("TEXCOORD_0"),2):null;
+            int vc=pos.length/3;
+            for(int vi=0;vi<vc;vi++){minY=Math.min(minY,pos[vi*3+1]);maxY=Math.max(maxY,pos[vi*3+1]);}
+            int[] idx;
+            if(prim.has("indices"))idx=readIndices(accs,views,bufs,prim.getInt("indices"));
+            else{idx=new int[vc];for(int vi=0;vi<vc;vi++)idx[vi]=vi;}
+            // LOD decimation: cap ~140k triangles per model so huge CC0 trees
+            // (pine = 17M tris) stay phone-safe; kept triangles remapped only.
+            int tris=idx.length/3;int step=Math.max(1,(tris+139999)/140000);
+            java.util.HashMap<Integer,Integer> remap=new java.util.HashMap<>();
+            for(int ti=0;ti<tris;ti+=step)for(int k=0;k<3;k++){
+              int vi=idx[ti*3+k];
+              Integer mapped=remap.get(vi);
+              if(mapped==null){mapped=vertsL.size()/8;remap.put(vi,mapped);
+                vertsL.add(pos[vi*3]);vertsL.add(pos[vi*3+1]);vertsL.add(pos[vi*3+2]);
+                if(nor!=null){vertsL.add(nor[vi*3]);vertsL.add(nor[vi*3+1]);vertsL.add(nor[vi*3+2]);}
+                else{vertsL.add(0f);vertsL.add(1f);vertsL.add(0f);}
+                if(uv!=null){vertsL.add(uv[vi*2]);vertsL.add(uv[vi*2+1]);}
+                else{vertsL.add(0f);vertsL.add(0f);}}
+              idxL.add(mapped);}
+            if(texId==0&&prim.has("material")&&mats!=null&&images!=null&&textures!=null){
+              org.json.JSONObject mat=mats.getJSONObject(prim.getInt("material"));
+              org.json.JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
+              if(pbr!=null&&pbr.has("baseColorTexture")){
+                int ti=pbr.getJSONObject("baseColorTexture").getInt("index");
+                int src=textures.getJSONObject(ti).getInt("source");
+                String uri=images.getJSONObject(src).optString("uri","");
+                java.io.File img=new java.io.File(dir,java.net.URLDecoder.decode(uri,"UTF-8"));
+                if(img.exists()){
+                  Bitmap bmp=decodeScaled(img,1024);
+                  if(bmp!=null){int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+                    GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,bmp,0);
+                    GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+                    bmp.recycle();texId=id[0];}}}}
+          }}
+        if(idxL.isEmpty())return null;
+        GltfModel m=new GltfModel();
+        float[] va=new float[vertsL.size()];
+        for(int i=0;i<va.length;i++)va[i]=vertsL.get(i);
+        m.vb=ByteBuffer.allocateDirect(va.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        m.vb.put(va);m.vb.position(0);
+        int[] ia=new int[idxL.size()];
+        for(int i=0;i<ia.length;i++)ia[i]=idxL.get(i);
+        m.ib=ByteBuffer.allocateDirect(ia.length*4).order(ByteOrder.nativeOrder()).asIntBuffer();
+        m.ib.put(ia);m.ib.position(0);
+        m.count=ia.length;m.tex=texId;
+        float h=Math.max(0.01f,maxY-minY);
+        m.scale=targetH/h;m.baseY=-minY*m.scale;
+        return m;
+      }catch(Exception e){android.util.Log.e("SakuraJade","gltf "+name+": "+e.getMessage());return null;}}
+    float[] readAccessor(org.json.JSONArray accs,org.json.JSONArray views,byte[][] bufs,int ai,int comps)throws Exception{
+      org.json.JSONObject acc=accs.getJSONObject(ai);
+      org.json.JSONObject view=views.getJSONObject(acc.getInt("bufferView"));
+      byte[] buf=bufs[view.getInt("buffer")];
+      int off=view.optInt("byteOffset",0)+acc.optInt("byteOffset",0);
+      int stride=view.optInt("byteStride",comps*4);
+      int count=acc.getInt("count");float[] out=new float[count*comps];
+      java.nio.ByteBuffer bb=java.nio.ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN);
+      for(int i=0;i<count;i++)for(int c=0;c<comps;c++)
+        out[i*comps+c]=bb.getFloat(off+i*stride+c*4);
+      return out;}
+    int[] readIndices(org.json.JSONArray accs,org.json.JSONArray views,byte[][] bufs,int ai)throws Exception{
+      org.json.JSONObject acc=accs.getJSONObject(ai);
+      org.json.JSONObject view=views.getJSONObject(acc.getInt("bufferView"));
+      byte[] buf=bufs[view.getInt("buffer")];
+      int off=view.optInt("byteOffset",0)+acc.optInt("byteOffset",0);
+      int count=acc.getInt("count");int type=acc.getInt("componentType");
+      int[] out=new int[count];
+      java.nio.ByteBuffer bb=java.nio.ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN);
+      for(int i=0;i<count;i++){
+        if(type==5121)out[i]=buf[off+i]&255;
+        else if(type==5123)out[i]=bb.getShort(off+i*2)&65535;
+        else out[i]=bb.getInt(off+i*4);}
+      return out;}
+    void loadPackModels(){
+      if(!packInstalled("models"))return;
+      Object[][] defs={{"pine_tree_01",14f},{"fir_tree_01",13f},{"island_tree_01",9f},
+        {"jacaranda_tree",10f},{"tree_small_02",5f},{"street_lamp_01",5.5f},
+        {"street_lamp_02",5.5f},{"painted_wooden_bench",1.0f},{"coast_rocks_01",2.2f},
+        {"rock_moss_set_01",1.8f},{"grass_medium_01",0.7f},{"flower_gazania",0.45f},
+        {"chinese_armchair",1.05f},{"chinese_tea_table",0.75f},{"wooden_lantern_01",1.6f},
+        {"korean_public_payphone_01",2.3f},{"fire_hydrant",0.8f},{"metal_trash_can",0.95f},
+        {"wooden_crate_01",0.8f},{"wine_barrel_01",1.0f},{"planter_box_01",0.7f},
+        {"outdoor_table_chair_set_01",1.1f},{"covered_car",1.55f},{"potted_plant_01",1.1f}};
+      for(Object[] d:defs){
+        String name=(String)d[0];
+        java.io.File dir=findPackFile("models","models/"+name);
+        if(!dir.exists())dir=new java.io.File(packDir(),"models/"+name);
+        if(!dir.exists())continue;
+        GltfModel m=loadGltf(dir,name,(Float)d[1]);
+        if(m!=null)models.put(name,m);}
+      android.util.Log.i("SakuraJade","pack models loaded: "+models.size());}
+    void drawModel(String name,double x,double y,double z,double yaw,double scl,
+        float[] sun,float[] sunCol,float[] skyAmb,float[] fogCol,float fogFar,double cx,double cy,double cz){
+      GltfModel m=models.get(name);if(m==null)return;
+      float[] model=new float[16];
+      android.opengl.Matrix.setIdentityM(model,0);
+      android.opengl.Matrix.translateM(model,0,(float)x,(float)(y+m.baseY*scl),(float)z);
+      android.opengl.Matrix.rotateM(model,0,(float)Math.toDegrees(yaw),0,1,0);
+      float sc=m.scale*(float)scl;
+      android.opengl.Matrix.scaleM(model,0,sc,sc,sc);
+      GLES30.glUniformMatrix4fv(uni(modelProg,"uModel"),1,false,model,0);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,m.tex);
+      GLES30.glUniform1i(uni(modelProg,"uTex"),0);
+      GLES30.glUniform1f(uni(modelProg,"uHasTex"),m.tex!=0?1f:0f);
+      m.vb.position(0);GLES30.glEnableVertexAttribArray(0);
+      GLES30.glVertexAttribPointer(0,3,GLES30.GL_FLOAT,false,32,m.vb);
+      m.vb.position(3);GLES30.glEnableVertexAttribArray(1);
+      GLES30.glVertexAttribPointer(1,3,GLES30.GL_FLOAT,false,32,m.vb);
+      m.vb.position(6);GLES30.glEnableVertexAttribArray(2);
+      GLES30.glVertexAttribPointer(2,2,GLES30.GL_FLOAT,false,32,m.vb);
+      GLES30.glDrawElements(GLES30.GL_TRIANGLES,m.count,GLES30.GL_UNSIGNED_INT,m.ib);}
+    void drawPackModels(double t,double cx,double cy,double cz,float[] sun,float[] sunCol,
+        float[] skyAmb,float[] fogCol,float fogFar){
+      if(models.isEmpty()||inside)return;
+      GLES30.glUseProgram(modelProg);
+      GLES30.glUniformMatrix4fv(uni(modelProg,"uMVP"),1,false,mvp,0);
+      GLES30.glUniform3f(uni(modelProg,"uSun"),sun[0],sun[1],sun[2]);
+      GLES30.glUniform3f(uni(modelProg,"uSunCol"),sunCol[0],sunCol[1],sunCol[2]);
+      GLES30.glUniform3f(uni(modelProg,"uSkyAmb"),skyAmb[0],skyAmb[1],skyAmb[2]);
+      GLES30.glUniform3f(uni(modelProg,"uFogCol"),fogCol[0],fogCol[1],fogCol[2]);
+      GLES30.glUniform2f(uni(modelProg,"uFogDist"),fogFar*0.32f,fogFar);
+      GLES30.glUniform3f(uni(modelProg,"uCam"),(float)cx,(float)cy,(float)cz);
+      int vd=Math.min(viewDist(),520);
+      WorldData.Region here=nearestRegion();
+      // deterministic scatter around current region, distance-culled (LOD)
+      String[] trees={"pine_tree_01","fir_tree_01","island_tree_01","jacaranda_tree","tree_small_02"};
+      for(int i=0;i<20;i++){
+        double hx=hash(i*17+here.name.length()*131,3),hz=hash(i*29+7,5);
+        double x=here.x+(hx-0.5)*1050,z=here.z+(hz-0.5)*1050;
+        if(!near(x,z,vd))continue;
+        if(Math.abs(z-(here.z+70))<26||Math.abs(x-here.x)<26)continue; // keep roads clear
+        drawModel(trees[i%trees.length],x,0,z,hx*6.28,0.85+hz*0.5,sun,sunCol,skyAmb,fogCol,fogFar,cx,cy,cz);}
+      for(int i=0;i<10;i++){ // street lamps along main street
+        double x=here.x-360+i*80;
+        if(near(x,here.z+60,vd))drawModel(i%2==0?"street_lamp_01":"street_lamp_02",
+          x,0,here.z+60,Math.PI,1,sun,sunCol,skyAmb,fogCol,fogFar,cx,cy,cz);
+        if(near(x,here.z+80,vd))drawModel(i%2==0?"street_lamp_02":"street_lamp_01",
+          x,0,here.z+80,0,1,sun,sunCol,skyAmb,fogCol,fogFar,cx,cy,cz);}
+      Object[][] props={{"painted_wooden_bench",-90,86},{"painted_wooden_bench",120,54},
+        {"wooden_lantern_01",-46,54},{"wooden_lantern_01",46,86},
+        {"korean_public_payphone_01",-160,56},{"fire_hydrant",-64,58},
+        {"metal_trash_can",70,84},{"metal_trash_can",-120,56},
+        {"wooden_crate_01",190,96},{"wine_barrel_01",196,100},{"planter_box_01",-30,54},
+        {"planter_box_01",30,86},{"outdoor_table_chair_set_01",-210,110},
+        {"covered_car",240,96},{"potted_plant_01",-16,54},{"coast_rocks_01",300,180},
+        {"rock_moss_set_01",-320,-200},{"chinese_armchair",150,110},
+        {"chinese_tea_table",154,112}};
+      for(Object[] pr:props){
+        double x=here.x+(Integer)pr[1],z=here.z+(Integer)pr[2];
+        if(near(x,z,vd))drawModel((String)pr[0],x,0,z,hash((Integer)pr[1],9)*6.28,1,
+          sun,sunCol,skyAmb,fogCol,fogFar,cx,cy,cz);}
+      for(int i=0;i<36;i++){ // grass tufts + flowers near player
+        double hx=hash(i*41+3,13),hz=hash(i*53+11,17);
+        double x=px+(hx-0.5)*150,z=pz+(hz-0.5)*150;
+        if(Math.abs(z-(here.z+70))<16)continue;
+        drawModel(i%3==0?"flower_gazania":"grass_medium_01",x,0,z,hx*6.28,0.8+hz*0.7,
+          sun,sunCol,skyAmb,fogCol,fogFar,cx,cy,cz);}
+    }
+
     void ensureFbos(int w,int h){
       if(w==fboW&&h==fboH&&sceneFbo!=0)return;
       int[] del={sceneTex,sceneDepth,bloomTexA,bloomTexB};
@@ -1684,8 +2178,7 @@ public class MainActivity extends Activity {
       bloomFboA=makeColorFbo(Math.max(2,w/4),Math.max(2,h/4),hdrFbo,t);bloomTexA=t[0];
       bloomFboB=makeColorFbo(Math.max(2,w/4),Math.max(2,h/4),hdrFbo,t);bloomTexB=t[0];
       GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
-    public void onSurfaceChanged(GL10 gl,int w,int h){vw=w;vh=h;GLES30.glViewport(0,0,w,h);
-      try{MainActivity.this.gl.getHolder().setFixedSize(Math.max(320,w*renderScale/100),Math.max(240,h*renderScale/100));}catch(Exception ignored){}}
+    public void onSurfaceChanged(GL10 gl,int w,int h){vw=w;vh=h;GLES30.glViewport(0,0,w,h);}
     int shader(int t,String s){int id=GLES30.glCreateShader(t);GLES30.glShaderSource(id,s);
       GLES30.glCompileShader(id);
       int[] ok=new int[1];GLES30.glGetShaderiv(id,GLES30.GL_COMPILE_STATUS,ok,0);
@@ -1840,7 +2333,25 @@ public class MainActivity extends Activity {
     double hash(double a,double b){double s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s);}
     boolean near(double x,double z,double vd){return Math.abs(x-px)<vd&&Math.abs(z-pz)<vd;}
 
-    public void onDrawFrame(GL10 gl){tick();vn=0;curTex=-1;curRough=0.88f;
+    public void onDrawFrame(GL10 gl){long frameStartNs=System.nanoTime();
+      if(lastFrameNs!=0){double ms=(frameStartNs-lastFrameNs)/1e6;
+        if(ms>0.1&&ms<500){double fps=1000.0/ms;fpsEma=fpsEma*0.92+fps*0.08;
+          actualFps=fpsEma;frameMsAvg=1000.0/Math.max(1,fpsEma);
+          frameGraph[frameGraphIdx%frameGraph.length]=(float)ms;frameGraphIdx++;}}
+      lastFrameNs=frameStartNs;
+      long nowMs=System.currentTimeMillis();
+      if(nowMs-lastDynMs>550){lastDynMs=nowMs;
+        if(android.os.Build.VERSION.SDK_INT>=29)try{
+          android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+          if(pm!=null)thermalStatus=pm.getCurrentThermalStatus();}catch(Exception ignored){}
+        double cap=GameLogic.thermalCap(thermalStatus);
+        double next=GameLogic.dynScaleStep(dynScale,actualFps,fpsTarget,dynRes);
+        if(next>cap){next=cap;
+          if(nowMs-lastThermalNotice>30000){lastThermalNotice=nowMs;
+            runOnUiThread(()->toast("🌡 Phone heating (thermal "+thermalStatus+") — resolution capped to "
+              +Math.round(GameLogic.thermalCap(thermalStatus)*100)+"% to protect fps"));}}
+        dynScale=next;}
+      tick();vn=0;curTex=-1;curRough=0.88f;
       double t=(System.currentTimeMillis()-start)/1000.0;
       double sunAng=(timeOfDay-6)/12*Math.PI;
       double sunY=Math.sin(sunAng),sunX=Math.cos(sunAng);
@@ -1850,12 +2361,12 @@ public class MainActivity extends Activity {
       double sl=Math.hypot(sunDx,Math.hypot(sunDy,sunDz));sunDx/=sl;sunDy/=sl;sunDz/=sl;
       float warm=(float)Math.max(0,Math.min(1,1.15-sunY*1.5));
       float[] sunCol={1.25f,1.12f-0.34f*warm,0.95f-0.48f*warm};
-      if(night)sunCol=new float[]{0.24f,0.28f,0.42f};
+      if(night)sunCol=new float[]{0.42f,0.48f,0.68f}; // moonlight
       if(weather==1||weather==3){sunCol[0]*=0.45f;sunCol[1]*=0.48f;sunCol[2]*=0.55f;}
-      float[] skyAmb=night?new float[]{0.15f,0.18f,0.30f}:
+      float[] skyAmb=night?new float[]{0.30f,0.36f,0.55f}:
         new float[]{0.34f+0.10f*warm,0.42f,0.55f-0.10f*warm};
-      float[] gndAmb=night?new float[]{0.08f,0.085f,0.10f}:new float[]{0.20f,0.19f,0.15f};
-      float[] fogCol=night?new float[]{0.035f,0.05f,0.11f}:
+      float[] gndAmb=night?new float[]{0.16f,0.17f,0.20f}:new float[]{0.20f,0.19f,0.15f};
+      float[] fogCol=night?new float[]{0.07f,0.10f,0.20f}:
         sunY<0.4?new float[]{0.94f,0.58f,0.38f}:new float[]{0.62f,0.76f,0.90f};
       if(weather==1||weather==3)fogCol=new float[]{0.52f,0.56f,0.60f};
       if(diving&&waterDepth>=1.1)fogCol=new float[]{0.04f,0.32f,0.42f};
@@ -1885,7 +2396,9 @@ public class MainActivity extends Activity {
       android.opengl.Matrix.setLookAtM(view,0,(float)cx,(float)cy,(float)cz,(float)lx,(float)ly,(float)lz,0,1,0);
       android.opengl.Matrix.multiplyMM(mvp,0,proj,0,view,0);
       buildWorld(t,cx,cy,cz);
-      ensureFbos(Math.max(2,vw),Math.max(2,vh));
+      int[] rsz=GameLogic.renderSize(Math.max(2,vw),Math.max(2,vh),resTarget,dynScale);
+      actualRenderW=rsz[0];actualRenderH=rsz[1];
+      ensureFbos(rsz[0],rsz[1]);
       bindVerts();
       boolean shadowOn=!night&&!inside&&quality>0;
       // --- shadow pass: tight ortho frustum following player ---
@@ -1924,6 +2437,17 @@ public class MainActivity extends Activity {
         GLES30.glUniform3f(uni(skyProg,"uCam"),(float)cx,(float)cy,(float)cz);
         GLES30.glUniform1f(uni(skyProg,"uTime"),(float)t);
         GLES30.glUniform3f(uni(skyProg,"uFogCol"),fogCol[0],fogCol[1],fogCol[2]);
+        GLES30.glUniform1f(uni(skyProg,"uSkyOn"),skyOn?1f:0f);
+        if(skyOn){GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+          GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,skyDayTex);
+          GLES30.glUniform1i(uni(skyProg,"uSkyDay"),2);
+          GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
+          GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,skyDuskTex);
+          GLES30.glUniform1i(uni(skyProg,"uSkyDusk"),3);
+          GLES30.glActiveTexture(GLES30.GL_TEXTURE4);
+          GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,skyNightTex);
+          GLES30.glUniform1i(uni(skyProg,"uSkyNight"),4);
+          GLES30.glActiveTexture(GLES30.GL_TEXTURE0);}
         drawQuad(skyProg);
       }
       GLES30.glUseProgram(prog);
@@ -1948,7 +2472,18 @@ public class MainActivity extends Activity {
       GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
       GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
       GLES30.glUniform1i(uni(prog,"uShadow"),1);
+      GLES30.glUniform1f(uni(prog,"uExposure"),night?1.35f:sunY<0.35?1.18f:1.05f);
+      GLES30.glUniform1f(uni(prog,"uPackOn"),packTexOn?1f:0f);
+      if(packTexOn){GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,diffArray);
+        GLES30.glUniform1i(uni(prog,"uDiffArr"),2);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,normArray);
+        GLES30.glUniform1i(uni(prog,"uNormArr"),3);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);}
       GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,vn/14);
+      drawPackModels(t,cx,cy,cz,new float[]{(float)sunDx,(float)sunDy,(float)sunDz},
+        sunCol,skyAmb,fogCol,fogFar);
       GLES30.glDisable(GLES30.GL_BLEND);
       // --- bloom: bright pass + separable blur at quarter res ---
       int bw=Math.max(2,fboW/4),bh=Math.max(2,fboH/4);
@@ -1988,6 +2523,10 @@ public class MainActivity extends Activity {
       drawQuad(postProg);
       GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
       if(capturePhoto){capturePhoto=false;savePhoto();}
+      if(vsyncOn&&fpsTarget<120){double targetMs=1000.0/fpsTarget;
+        double elapsed=(System.nanoTime()-frameStartNs)/1e6;
+        long sleepMs=(long)(targetMs-elapsed);
+        if(sleepMs>0)try{Thread.sleep(sleepMs);}catch(Exception ignored){}}
     }
     void savePhoto(){try{int w=vw,h=vh;IntBuffer ib=IntBuffer.allocate(w*h);
       GLES30.glReadPixels(0,0,w,h,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,ib);
@@ -2009,7 +2548,7 @@ public class MainActivity extends Activity {
       int vd=viewDist();List<WorldData.Region> rs=WorldData.regions(mode);
       WorldData.Region here=nearestRegion();
       // ground base + biome discs
-      curTex=T_GRASS;flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,0xE4EED8,0);curTex=-1;
+      curTex=T_GRASS;flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,0x3E8F3A,0);curTex=-1;
       int[] biomeCol={0x8A8D91,0xC2B280,0x6E7F5C,0xE8EEF2,0x3F7A3A,0xD9B36C,0x5E8F6E,0x7FB069,0x4A4E69};
       int[] biomeTex={T_CONCRETE,T_GRASS,T_GRASS,T_CONCRETE,T_GRASS,T_SAND,T_GRASS,T_GRASS,T_CONCRETE};
       for(WorldData.Region r:rs){if(dist(px,pz,r.x,r.z)<vd+r.r+400){curTex=biomeTex[r.biome];
@@ -2369,6 +2908,12 @@ public class MainActivity extends Activity {
         disc(r.x-270,0.1,r.z+300,98,0xC2B280,0);disc(r.x-270,0.16,r.z+300,92,0x2E9E8F,2);
         disc(r.x-270,-1.5,r.z+300,86,0x7A9A5B,9);
         disc(r.x+160,0.12,r.z+120,110,0xC2B280,0);disc(r.x+160,0.18,r.z+120,105,0x1D6FA5,2);
+        // animated shoreline foam rings (waves lapping)
+        double foam=1+Math.sin(t*1.6)*0.012;
+        disc(r.x+430,0.2,r.z-90,166*foam,0xEAF7FF,8);
+        disc(r.x-270,0.2,r.z+300,93*foam,0xEAF7FF,8);
+        disc(r.x+160,0.22,r.z+120,106*foam,0xEAF7FF,8);
+        curTex=T_SAND;disc(r.x+430,0.05,r.z-90,182,0xE8DCC0,0);curTex=-1;
         for(int i=0;i<20;i++){double a=i*0.85+hash(i,r.x)*2;
           double rx=r.x-270+Math.cos(a)*88,rz=r.z+300+Math.sin(a)*88;
           if(near(rx,rz,vd)){box(rx,0,rz,0.14,2.1,0.14,0x3F7A3A,3);
@@ -2508,6 +3053,12 @@ public class MainActivity extends Activity {
           // flowers & grass tufts
           for(int i=0;i<4;i++)box(gx-14+i*8,0,gz+16,0.5,0.55,0.5,
             new int[]{0xF472B6,0xFACC15,0xFFFFFF,0xA78BFA}[i],3);
+          curTex=T_GRAVEL;strip(gx-22,gz-18,gx+22,gz+18,2.4,0.07,0xE8E0D0,0);curTex=-1;
+          curTex=T_COBBLE;disc(gx,0.06,gz,5.5,0xD8D2C4,0);curTex=-1;
+          for(int i=0;i<7;i++){curTex=T_LEAF;
+            card(gx-18+hash(gx+i,gz)*36,0,gz-18+hash(gz,gx+i)*36,1.5,1.1,i*0.8,0xC8E0B0);
+            card(gx-18+hash(gx+i,gz)*36,0,gz-18+hash(gz,gx+i)*36,1.5,1.1,i*0.8+1.57,0xC8E0B0);
+            curTex=-1;}
           continue;}
         double hgt;int wall;
         switch(r.biome){
@@ -2518,13 +3069,21 @@ public class MainActivity extends Activity {
           default:hgt=6+hsh*13;wall=new int[]{0xF3E5D8,0xE8DCC8,0xE4E0D4,0xF0E0E0}[(int)(hsh*4)%4];}
         double w=16+hsh*14,d=16+hash(gz,gx)*12;
         // textured walls: plaster / brick / concrete by building, tinted
-        curTex=r.biome==8?T_CONCRETE:(hsh<0.4?T_PLASTER:hsh<0.72?T_BRICK:T_CONCRETE);
+        curTex=r.biome==8?(hsh<0.5?T_CONCWALL:T_CONCRETE):(hsh<0.32?T_PLASTER:hsh<0.55?T_BRICK:hsh<0.78?T_CONCWALL:hsh<0.9?T_WOOD:T_BAMBOO);
         box(gx,0,gz,w,hgt,d,wall,1);curTex=-1; // windows via shader (3 m floors)
+        if(hgt>26&&hsh>0.45){ // setback upper tower (varied silhouette)
+          curTex=T_CONCWALL;box(gx,hgt,gz,w*0.62,7+hsh*12,d*0.62,shade(wall,1.08),1);curTex=-1;
+          box(gx,hgt+7+hsh*12,gz,w*0.66,0.6,d*0.66,0x8A929E,0);}
+        if((r.biome==0||r.biome==8)&&hsh>0.62) // vertical neon sign (city)
+          box(gx+w/2+0.35,hgt*0.35,gz-d/2,0.5,hgt*0.5,1.5,
+            new int[]{0xEC4899,0x22D3EE,0xFACC15,0xA78BFA,0x34D399}[(int)(hsh*13)%5],5);
+        // drainpipes on facade
+        cyl(gx-w/2+0.4,0.3,gz-d/2-0.28,0.09,hgt-0.6,0x7A828C,6,4);
         // stone base course + corner trim
         curTex=T_STONE;box(gx,0,gz,w+0.35,0.9,d+0.35,0xB8B2A6,0);curTex=-1;
         // roof: tiled pitched prism for low buildings, slab + tank for towers
         if(hgt<22){curTex=T_ROOF;
-          prismRoof(gx,hgt,gz,w+1.6,2.6+hsh*1.6,d+1.6,mode==0?0x8A929E:0xC98A6B,hash(gz,gx)>0.5);
+          prismRoof(gx,hgt,gz,w+1.6,2.6+hsh*1.6,d+1.6,new int[]{0x5B6B7A,0x8A4B3A,0x3E5C50,0x74655A,0x2F4A6B}[(int)(hsh*11)%5],hash(gz,gx)>0.5);
           curTex=-1;
           // gutters + downpipes
           cyl(gx-w/2-0.55,0.4,gz-d/2-0.55,0.09,hgt-0.4,0x6B7280,6,4);
@@ -2553,7 +3112,11 @@ public class MainActivity extends Activity {
       // street lamps along main street
       for(double s=-gr;s<gr;s+=55){if(!near(r.x+s,r.z+70,vd))continue;
         box(r.x+s,0,r.z+66,0.22,5.2,0.22,0x374151,0);
-        box(r.x+s,5.2,r.z+66,0.65,0.4,0.65,timeOfDay>17.5||timeOfDay<6?0xFDE68A:0x9CA3AF,5);}
+        boolean lampOn=timeOfDay>17.5||timeOfDay<6;
+        box(r.x+s,5.2,r.z+66,0.65,0.4,0.65,lampOn?0xFDE68A:0x9CA3AF,5);
+        box(r.x+s,5.2,r.z+70.6,0.22,0.22,4.4,0x374151,0);
+        if(lampOn){disc(r.x+s,0.14,r.z+72,7.5,0xFDE68A,8);
+          disc(r.x+s,0.16,r.z+72,3.6,0xFFF3C4,8);}}
       // utility poles with sagging wires (HANAMI street detail)
       double prevPoleX=0;boolean havePole=false;
       for(double s2=-gr;s2<gr;s2+=46){double poleX=r.x+s2,poleZ=r.z+58;
@@ -2709,13 +3272,32 @@ public class MainActivity extends Activity {
       box(x0-W2+3,0,z0+D2-3,0.9,0.9,0.9,0xB45309,0);cone(x0-W2+3,0.9,z0+D2-3,1.3,2.6,0x2E9E5B,8,3);
       person(px,pz,pyaw,0xE11D63,t);
     }
+    /** ridged mountain mesh: noise-displaced rings, rock below, snow cap, forest base */
+    void mountain(double x,double z,double r,double h,double seed,double snowFrac){
+      int rings=12,seg=44;
+      double[][] px2=new double[rings+1][seg],py2=new double[rings+1][seg],pz2=new double[rings+1][seg];
+      for(int i=0;i<=rings;i++){double f=i/(double)rings; // 0 base -> 1 summit
+        double rr=r*Math.pow(1-f,0.82)+2;
+        double yy=h*Math.pow(f,1.35);
+        for(int j=0;j<seg;j++){double a=j*2*Math.PI/seg;
+          double nse=0.72+0.5*hash(seed+j*3.7,i*9.1)+0.22*Math.sin(a*5+seed);
+          double rad=rr*(0.90+0.10*Math.sin(a*3+seed+i*0.7)+0.06*Math.sin(a*7+seed*2-i));
+          px2[i][j]=x+Math.cos(a)*rad;pz2[i][j]=z+Math.sin(a)*rad;
+          py2[i][j]=i==rings?h:yy*(0.94+0.10*Math.sin(a*4+seed+i));}}
+      for(int i=0;i<rings;i++)for(int j=0;j<seg;j++){
+        int j2=(j+1)%seg;double f=(i+0.5)/rings;
+        curTex=f>snowFrac?T_SNOW:f>0.45?T_ROCK:T_GRASS;
+        int col=f>snowFrac?0xFFFFFF:f>0.45?0x9AA5B2:0x7FA66B;
+        double[] a={px2[i][j],py2[i][j],pz2[i][j]},b={px2[i][j2],py2[i][j2],pz2[i][j2]},
+                 c={px2[i+1][j2],py2[i+1][j2],pz2[i+1][j2]},d={px2[i+1][j],py2[i+1][j],pz2[i+1][j]};
+        quad(a,b,c,d,col,0);}
+      curTex=-1;}
     void landmark(WorldData.Region r,double t){
       String n=r.name;
-      if(n.contains("Fuji")){cone(r.x-500,0,r.z-650,780,560,0x46698C,18,10);cone(r.x-760,0,r.z-520,420,300,0x3E5C76,11,10);cone(r.x-240,0,r.z-560,380,260,0x52779C,11,10);cone(r.x-560,0,r.z-880,460,340,0x405F7E,11,10);
-        cone(r.x-500,400,r.z-650,225,165,0xFFFFFF,18,0);
-        cone(r.x-1150,0,r.z-520,430,190,0x46647F,12,10); // foothill ridges
-        cone(r.x+180,0,r.z-760,520,230,0x3E5C76,12,10);
-        cone(r.x-1150,128,r.z-520,150,66,0xE8EEF2,12,0);
+      if(n.contains("Fuji")){mountain(r.x-500,r.z-650,780,560,3.1,0.68);
+        mountain(r.x-1150,r.z-520,430,210,7.7,0.8);
+        mountain(r.x+180,r.z-760,520,250,5.3,0.82);
+        mountain(r.x-240,r.z-560,340,190,9.9,0.85);
         disc(r.x+350,0.18,r.z-350,300,0x2E7FB8,2); // lake
         disc(r.x+350,0.2,r.z-350,318,0xE8F4F8,8);} // shoreline foam glow
       else if(n.contains("Kyoto")){pagoda(r.x-320,r.z-300,5,0x7C2D12);
@@ -2764,13 +3346,12 @@ public class MainActivity extends Activity {
         for(int i=0;i<12;i++)person(r.x+300+(i%4)*7,r.z-300+(i/4)*9,0,0xA97C50,0);} // terracotta
       else if(n.contains("Zhangjiajie")){for(int i=0;i<16;i++){
           double x=r.x-620+(i*173)%1240,z=r.z-520+((i*271)%900);
-          box(x,0,z,44,190+((i*67)%190),44,0x6E7F5C,0);
-          cone(x,190+((i*67)%190),z,36,44,0x3F7A3A,7,3);}
+          mountain(x,z,52,210+((i*67)%190),i*2.3+1,1.1);}
         strip(r.x-520,r.z-60,r.x+520,r.z-60,7,240,0xBFE3FF,4); // glass bridge
         waterfall(r.x+430,r.z+330,t);}
       else if(n.contains("Guilin")){for(int i=0;i<14;i++){
           double x=r.x-700+(i*211)%1400,z=r.z-480+((i*307)%820);
-          cone(x,0,z,85,150+((i*59)%130),0x4E7A52,9,0);}
+          mountain(x,z,95,160+((i*59)%130),i*3.7+2,1.1);}
         strip(r.x-950,r.z+300,r.x+950,r.z+430,95,0.16,0x2E9E8F,2);waterfall(r.x-480,r.z+120,t);}
       else if(n.contains("Chongqing")){for(int i=0;i<10;i++)
           box(r.x-520+i*115,i*9,r.z-430,44,70+((i*41)%90),44,0x475569,1);
@@ -2784,8 +3365,7 @@ public class MainActivity extends Activity {
           cone(r.x-760+i*165,0,r.z-460+((i*97)%260),190,62+((i*31)%48),0xE3C08D,12,0);
         disc(r.x+260,0.16,r.z+260,190,0x22B8CF,2);} // oasis
       else if(n.contains("Tibet")){for(int i=0;i<8;i++)
-          cone(r.x-820+i*230,0,r.z-560,260,300+((i*83)%190),0x8A97A5,9,0);
-        for(int i=0;i<8;i++)cone(r.x-820+i*230,245+((i*83)%190)*0.72,r.z-560,86,86,0xFFFFFF,9,0);
+          mountain(r.x-820+i*230,r.z-560,270,310+((i*83)%190),i*4.1+6,0.55);
         box(r.x+300,0,r.z-260,80,30,60,0xF8FAFC,1);cone(r.x+300,30,r.z-260,58,20,0x991B1B,4,0);}
       else if(n.contains("Chengdu")){for(int i=0;i<26;i++){
           double x=r.x-560+(i*149)%1120,z=r.z-500+((i*233)%760);

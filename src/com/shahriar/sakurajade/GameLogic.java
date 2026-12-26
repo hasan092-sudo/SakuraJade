@@ -122,4 +122,61 @@ public final class GameLogic {
   public static Secret secretAt(int mode,int regionIdx,double px,double pz,WorldData.Region r){
     for(Secret s:SECRETS)if(s.mode==mode&&s.region==regionIdx&&Math.hypot(px-(r.x+s.dx),pz-(r.z+s.dz))<42)return s;
     return null;}
+
+  // ===== Graphics: 4K / 120fps modes, dynamic resolution (honest live values) =====
+  public static final int GFX_AUTO=0,GFX_PERF120=1,GFX_QUALITY4K=2,GFX_4K120=3,GFX_CUSTOM=4;
+  public static final String[] GFX_NAMES={"Auto (dynamic)","Performance 120fps","Quality 4K","4K + 120fps","Custom"};
+  /** returns {resHeightTarget, fpsTarget} for a mode (custom keeps given values) */
+  public static int[] gfxPreset(int mode,int curRes,int curFps){
+    switch(mode){
+      case GFX_PERF120:return new int[]{1080,120};
+      case GFX_QUALITY4K:return new int[]{2160,60};
+      case GFX_4K120:return new int[]{2160,120};
+      case GFX_CUSTOM:return new int[]{curRes,curFps};
+      default:return new int[]{1440,90};}}
+  public static int nextRes(int r){return r==720?1080:r==1080?1440:r==1440?2160:720;}
+  public static int nextFps(int f){return f==30?60:f==60?90:f==90?120:30;}
+  /** dynamic resolution scale step: hold target fps, recover when headroom */
+  public static double dynScaleStep(double scale,double fps,double target,boolean dynOn){
+    if(!dynOn)return 1.0;
+    if(fps<target*0.90)scale-=0.09;
+    else if(fps<target*0.97)scale-=0.035;
+    else if(fps>target*1.06&&scale<1.0)scale+=0.045;
+    return Math.max(0.42,Math.min(1.0,scale));}
+  /** thermal cap: 0 none 1 light 2 moderate 3 severe 4 critical (PowerManager scale) */
+  public static double thermalCap(int thermalStatus){
+    if(thermalStatus>=4)return 0.45;
+    if(thermalStatus==3)return 0.60;
+    if(thermalStatus==2)return 0.80;
+    return 1.0;}
+  /** internal render size for height target + dynamic scale, capped 3840x2160, keeps aspect */
+  public static int[] renderSize(int displayW,int displayH,int resHeightTarget,double dynScale){
+    double aspect=displayH>0?(double)displayW/displayH:16.0/9;
+    int h=(int)Math.round(resHeightTarget*Math.max(0.42,Math.min(1.0,dynScale)));
+    h=Math.max(240,Math.min(2160,h));
+    int w=(int)Math.round(h*aspect);
+    if(w>3840){w=3840;h=(int)Math.round(w/aspect);}
+    return new int[]{Math.max(320,w),h};}
+  public static String resLabel(int w,int h){
+    if(h>=2100)return "4K "+w+"x"+h;
+    if(h>=1400)return "1440p "+w+"x"+h;
+    if(h>=1040)return "1080p "+w+"x"+h;
+    return h+"p "+w+"x"+h;}
+  // ===== Asset packs =====
+  public static final class Pack{public final String id,file,label;public final long bytes;public final String sha256;
+    Pack(String i,String f,String l,long b,String h){id=i;file=f;label=l;bytes=b;sha256=h;}}
+  public static final Pack[] PACKS={
+    new Pack("tex","sakura-assets-tex.zip","Textures 4K + Sky HDR",697413912L,"fd572ddbec84a65a904aac50743b96277164855618f2448cea3eb0b45dd1d21a"),
+    new Pack("models","sakura-assets-models.zip","Models (trees/props/furniture)",1081027373L,"7b38b2ac68986d3b067d0863f4c16d673e1a806fd9dcd42917744d230be1067f"),
+    new Pack("audio","sakura-assets-audio.zip","Ambient Audio",17956015L,"752a862ea0cb38e989d73d7e8e69976f13eaac0d50e98893531cce8f5dbe8676")};
+  public static String packUrl(String file){
+    return "https://github.com/hasan092-sudo/SakuraJade/releases/download/v3.0.0/"+file;}
+  /** HTTP Range header value for resume, or null for fresh download */
+  public static String rangeHeader(long haveBytes){return haveBytes>0?"bytes="+haveBytes+"-":null;}
+  public static int downloadPct(long done,long total){
+    if(total<=0)return 0;return (int)Math.max(0,Math.min(100,done*100/total));}
+  public static String sizeLabel(long bytes){
+    if(bytes<=0)return "? MB";
+    if(bytes>=1_000_000_000L)return String.format(java.util.Locale.US,"%.2f GB",bytes/1e9);
+    return String.format(java.util.Locale.US,"%.0f MB",bytes/1e6);}
 }

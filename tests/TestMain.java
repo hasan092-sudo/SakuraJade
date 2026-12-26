@@ -67,6 +67,27 @@ public class TestMain{
     int small=0,med=0,big=0;for(WorldData.Mission m:ms){String t=GameLogic.missionTier(m);
       if(t.equals("SMALL"))small++;else if(t.equals("MEDIUM"))med++;else big++;}
     ok(small>0&&med>0&&big>0,"mission tiers "+small+"/"+med+"/"+big);
+
+    // graphics 4K/120 + dynamic resolution + packs
+    ok(GameLogic.gfxPreset(GameLogic.GFX_4K120,720,30)[0]==2160&&GameLogic.gfxPreset(GameLogic.GFX_4K120,720,30)[1]==120,"4K120 preset");
+    ok(GameLogic.gfxPreset(GameLogic.GFX_PERF120,2160,30)[1]==120,"perf 120 preset");
+    ok(GameLogic.gfxPreset(GameLogic.GFX_QUALITY4K,720,30)[0]==2160,"quality 4K preset");
+    ok(GameLogic.nextRes(1440)==2160&&GameLogic.nextRes(2160)==720,"res cycle to 4K");
+    ok(GameLogic.nextFps(90)==120&&GameLogic.nextFps(120)==30,"fps cycle to 120");
+    ok(GameLogic.dynScaleStep(1.0,40,120,true)<1.0,"dyn res drops when fps low");
+    ok(GameLogic.dynScaleStep(0.6,130,120,true)>0.6,"dyn res recovers with headroom");
+    ok(GameLogic.dynScaleStep(0.5,10,120,false)==1.0,"dyn off = full res");
+    ok(GameLogic.dynScaleStep(0.43,5,120,true)>=0.42,"dyn res floor");
+    ok(GameLogic.thermalCap(3)<GameLogic.thermalCap(2)&&GameLogic.thermalCap(0)==1.0,"thermal caps");
+    int[] rs4k=GameLogic.renderSize(2400,1080,2160,1.0);
+    ok(rs4k[0]==3840&&rs4k[1]<=2160&&rs4k[1]>1600,"4K render size capped "+rs4k[0]+"x"+rs4k[1]);
+    int[] rsDyn=GameLogic.renderSize(2400,1080,2160,0.5);
+    ok(rsDyn[1]<rs4k[1],"dynamic scale lowers render res");
+    ok(GameLogic.resLabel(3840,2160).startsWith("4K"),"4K label");
+    ok(GameLogic.PACKS.length==3,"three asset packs");
+    ok(GameLogic.rangeHeader(0)==null&&GameLogic.rangeHeader(500).equals("bytes=500-"),"resume range header");
+    ok(GameLogic.downloadPct(50,200)==25&&GameLogic.downloadPct(999,200)==100,"download pct");
+    ok(GameLogic.packUrl("x.zip").contains("/v3.0.0/x.zip"),"pack url");
     System.out.println("ALL TESTS PASSED: "+checks+" checks, "+ms.size()+" missions ("+jp+" JP + "+cn+" CN), "
       +WorldData.chapters(0).size()+"+"+WorldData.chapters(1).size()+" chapters");
   }

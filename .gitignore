@@ -1,2 +1,4 @@
 build/
 *.idsig
+packs/
+*.apk
