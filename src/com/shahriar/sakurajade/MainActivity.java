@@ -6,7 +6,7 @@ import java.io.*;import java.net.*;import java.nio.*;import java.util.*;
 import javax.microedition.khronos.egl.EGLConfig;import javax.microedition.khronos.opengles.GL10;
 
 public class MainActivity extends Activity {
-  static final String VERSION="1.1.0";
+  static final String VERSION="2.0.0";
   static final String REPO="hasan092-sudo/SakuraJade";
   // screens
   static final int S_TITLE=0,S_MODES=1,S_GAME=2,S_MAP=3,S_STORY=4,S_MISSIONS=5,S_GARAGE=6,S_SETTINGS=7,S_HELP=8,S_PAUSE=9,S_DIALOG=10,S_DIAGRAM=11,S_PHONE=12,S_ACT=13,S_WEAPON=14,S_REC=15,S_NET=16,S_AUDIT=17;
@@ -19,7 +19,7 @@ public class MainActivity extends Activity {
   // player (metres)
   double px=6400,pz=5600,pyaw=0,pitch=0.18,speed=0; boolean driving=false,thirdPerson=false,running=false;
   double carX=6420,carZ=5620,carYaw=0; int vehicle=0; //0 foot/car 1 train 2 boat
-  double timeOfDay=10.5; int weather=0; //0 clear1 rain2 snow3 fog
+  double timeOfDay=16.6; int weather=0; // golden hour default; 0 clear1 rain2 snow3 fog
   WorldData.Mission activeMission=null; double missionTimer=0; String toast=""; long toastUntil=0;
   String dialogTitle="",dialogBody=""; List<String[]> dialogBtns=new ArrayList<>();
   String updateTag="",updateUrl="",updateNotes=""; boolean updateShown=false;
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     prefs=getSharedPreferences("sakurajade",MODE_PRIVATE);loadSave();
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     FrameLayout root=new FrameLayout(this);
-    renderer=new Renderer(); gl=new GLView(this); gl.setEGLContextClientVersion(2);
+    renderer=new Renderer(); gl=new GLView(this); gl.setEGLContextClientVersion(3);
     gl.setRenderer(renderer); gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
     overlay=new Overlay(this); root.addView(gl); root.addView(overlay);
     setContentView(root); hideBars();
@@ -872,49 +872,11 @@ public class MainActivity extends Activity {
     void header(Canvas c,String t,String sub){txt(c,t,W/2,u*2.2f,u*1.7f,0xFFFFFFFF,Paint.Align.CENTER);
       txtN(c,sub,W/2,u*3.2f,u*0.85f,0xFFBFEFFF,Paint.Align.CENTER);}
     void drawTitle(Canvas c){
-      // scenic backdrop: dawn sky, sun glow, layered Fuji + ridges, pagoda, skyline, cherry boughs
-      Paint g=new Paint();g.setShader(new LinearGradient(0,0,0,H,0xFF1B3A5C,0xFF7A4A63,Shader.TileMode.CLAMP));
+      // LIVE 3D backdrop: real renderer orbits the seaside town behind this glass panel
+      Paint g=new Paint();g.setShader(new LinearGradient(0,0,W,H,0x330B1220,0x80120B1E,Shader.TileMode.CLAMP));
       c.drawRect(0,0,W,H,g);
-      float sx=W*0.78f,sy=H*0.30f;
-      for(int i=5;i>=1;i--){p.setColor(0x14FFE3A3);c.drawCircle(sx,sy,u*i*2.1f,p);}
-      p.setColor(0xFFFFE9B8);c.drawCircle(sx,sy,u*2.3f,p);
-      p.setColor(0xFFF7D6);c.drawCircle(sx,sy,u*1.75f,p);
-      // Fuji with snow cap + foothill ridges (layered depth)
-      android.graphics.Path fuji=new android.graphics.Path();
-      fuji.moveTo(W*0.02f,H*0.86f);fuji.lineTo(W*0.34f,H*0.30f);fuji.lineTo(W*0.66f,H*0.86f);fuji.close();
-      p.setColor(0xFF33506E);c.drawPath(fuji,p);
-      android.graphics.Path cap=new android.graphics.Path();
-      cap.moveTo(W*0.285f,H*0.405f);cap.lineTo(W*0.34f,H*0.30f);cap.lineTo(W*0.395f,H*0.405f);
-      cap.lineTo(W*0.362f,H*0.375f);cap.lineTo(W*0.34f,H*0.415f);cap.lineTo(W*0.318f,H*0.375f);cap.close();
-      p.setColor(0xFFF4F8FB);c.drawPath(cap,p);
-      android.graphics.Path ridge=new android.graphics.Path();
-      ridge.moveTo(0,H*0.92f);ridge.lineTo(W*0.22f,H*0.66f);ridge.lineTo(W*0.45f,H*0.88f);
-      ridge.lineTo(W*0.68f,H*0.64f);ridge.lineTo(W,H*0.90f);ridge.lineTo(W,H);ridge.lineTo(0,H);ridge.close();
-      p.setColor(0xFF1D3A2E);c.drawPath(ridge,p);
-      // pagoda silhouette right
-      float pxg=W*0.855f,pyg=H*0.88f,pw=u*3.4f;
-      p.setColor(0xFF14202E);
-      for(int i=0;i<5;i++){float yy=pyg-i*u*2.5f,ww=pw*(1-i*0.13f);
-        c.drawRect(pxg-ww*0.34f,yy-u*1.9f,pxg+ww*0.34f,yy,p);
-        android.graphics.Path roof=new android.graphics.Path();
-        roof.moveTo(pxg-ww*0.72f,yy-u*1.85f);roof.lineTo(pxg,yy-u*2.75f);roof.lineTo(pxg+ww*0.72f,yy-u*1.85f);
-        roof.lineTo(pxg+ww*0.4f,yy-u*1.55f);roof.lineTo(pxg-ww*0.4f,yy-u*1.55f);roof.close();c.drawPath(roof,p);}
-      p.setColor(0xFFF59E0B);c.drawRect(pxg-2,pyg-u*14.6f,pxg+2,pyg-u*12.6f,p);
-      // lit skyline strip
-      Random sky=new Random(9);for(float x=0;x<W;){float bw=u*(1.4f+sky.nextFloat()*2.2f),bh=H*(0.07f+sky.nextFloat()*0.15f);
-        p.setColor(0xD90D1B2A);c.drawRect(x,H-bh,x+bw,H,p);
-        p.setColor(0xCCFDE68A);for(int k=0;k<7;k++)if(sky.nextFloat()<0.6f)
-          c.drawRect(x+4+sky.nextFloat()*(bw-9),H-bh+5+sky.nextFloat()*(bh-12),x+8+sky.nextFloat()*(bw-9),H-bh+9+sky.nextFloat()*(bh-12),p);
-        x+=bw+u*0.18f;}
-      // cherry boughs top corners
-      Random bl=new Random(4);
-      for(int corner=0;corner<2;corner++)for(int i=0;i<46;i++){
-        float bx=(corner==0?bl.nextFloat()*W*0.30f:W-bl.nextFloat()*W*0.30f);
-        float by=bl.nextFloat()*H*0.20f*(1-Math.abs(bx-W/2)/(W*0.62f));
-        p.setColor(i%4==0?0xE6FBCFE8:0xD9F4A7C3);
-        c.drawCircle(bx,by,u*(0.28f+bl.nextFloat()*0.5f),p);}
-      Paint v=new Paint();v.setShader(new RadialGradient(W/2,H/2,Math.max(W,H)*0.75f,
-        0x00000000,0x4D000000,Shader.TileMode.CLAMP));c.drawRect(0,0,W,H,v);
+      Paint v=new Paint();v.setShader(new RadialGradient(W/2,H/2,Math.max(W,H)*0.78f,
+        0x00000000,0x66000000,Shader.TileMode.CLAMP));c.drawRect(0,0,W,H,v);
       // glass menu panel (diagram-serial: logo -> title -> play -> continue -> grids)
       float panW=Math.min(W*0.92f,u*16.5f),ph=u*16.2f;
       float x=W/2-panW/2,y=Math.max(u*0.7f,H/2-ph/2);
@@ -1340,73 +1302,294 @@ public class MainActivity extends Activity {
   // ================= OpenGL ES 2 renderer =================
   class GLView extends GLSurfaceView{GLView(Context c){super(c);}}
   class Renderer implements GLSurfaceView.Renderer{
-    int prog,aPos,aCol,aNorm,aType,uMVP,uSun,uFogCol,uFogDist,uTime,uCam,uGrade;
+    // v2.0 graphics: OpenGL ES 3, CC0 texture atlas (assets/atlas.png, see TEXTURES.md),
+    // directional shadow mapping, sky dome, HDR-ish post (ACES+bloom+FXAA-lite+vignette).
+    // Texture tiles (4x4 atlas): 0 asphalt 1 concrete 2 plaster 3 brick 4 wood planks
+    // 5 roof tiles 6 stone wall 7 grass 8 sand 9 dirt 10 metal 11 wood floor 12 marble
+    // 13 corrugated 14 foliage alpha 15 cherry alpha
+    static final int T_ASPHALT=0,T_CONCRETE=1,T_PLASTER=2,T_BRICK=3,T_WOOD=4,T_ROOF=5,
+      T_STONE=6,T_GRASS=7,T_SAND=8,T_DIRT=9,T_METAL=10,T_FLOOR=11,T_MARBLE=12,T_CORR=13,
+      T_LEAF=14,T_CHERRY=15;
+    // metres covered by one texture tile repeat (real-size surface scale)
+    final float[] TEX_SCALE={7f,5f,6f,4.5f,4f,3.2f,5f,9f,8f,9f,4f,5f,6f,4f,3.4f,3.4f};
+    int curTex=-1; float curRough=0.88f;
+    int prog,depthProg,skyProg,postProg,brightProg,blurProg;
+    int atlasTex=0,shadowTex=0,shadowFbo=0,sceneTex=0,sceneDepth=0,sceneFbo=0;
+    int bloomTexA=0,bloomTexB=0,bloomFboA=0,bloomFboB=0,fboW=0,fboH=0;
+    boolean hdrFbo=false;
     float[] proj=new float[16],view=new float[16],mvp=new float[16];
-    float[] verts=new float[650000*10];int vn=0;FloatBuffer buf;
+    float[] lightView=new float[16],lightProj=new float[16],lightMvp=new float[16];
+    float[] verts=new float[560000*14];int vn=0;FloatBuffer buf;
     int vw,vh; long start=System.currentTimeMillis();
-    final String VS="attribute vec3 aPos;attribute vec3 aCol;attribute vec3 aNorm;attribute float aType;"+
-      "uniform mat4 uMVP;uniform float uTime;varying vec3 vCol;varying vec3 vNorm;varying vec3 vPos;varying float vType;"+
+    final String VS="#version 300 es\n"+
+      "layout(location=0) in vec3 aPos;layout(location=1) in vec3 aCol;layout(location=2) in vec3 aNorm;"+
+      "layout(location=3) in vec2 aUv;layout(location=4) in float aType;layout(location=5) in float aTex;"+
+      "layout(location=6) in float aRough;uniform mat4 uMVP;uniform mat4 uLightMVP;uniform float uTime;"+
+      "out vec3 vCol;out vec3 vNorm;out vec3 vPos;out vec2 vUv;out float vType;out float vTex;out float vRough;out vec4 vShadow;"+
       "void main(){vec3 p=aPos;"+
-      // wind sway for vegetation (type 3) and flags/petals (type 6), stronger higher up
-      "if(aType>2.5&&aType<3.5){float s=sin(uTime*1.7+p.x*0.08+p.z*0.06)*0.14*max(0.0,p.y-1.0);p.x+=s;p.z+=s*0.6;}"+
+      "if(aType>2.5&&aType<3.5){float s=sin(uTime*1.7+p.x*0.08+p.z*0.06)*0.13*max(0.0,p.y-1.0);p.x+=s;p.z+=s*0.6;}"+
       "if(aType>5.5&&aType<6.5){p.x+=sin(uTime*3.0+p.y*2.0+p.z)*0.18;}"+
-      "vCol=aCol;vNorm=aNorm;vPos=p;vType=aType;gl_Position=uMVP*vec4(p,1.0);}";
-    final String FS="precision mediump float;varying vec3 vCol;varying vec3 vNorm;varying vec3 vPos;varying float vType;"+
-      "uniform vec3 uSun;uniform vec3 uFogCol;uniform vec2 uFogDist;uniform float uTime;uniform vec3 uCam;uniform vec3 uGrade;"+
-      "void main(){vec3 n=normalize(vNorm);float diff=max(dot(n,normalize(uSun)),0.0);"+
-      "float hemi=0.5+0.5*n.y;vec3 amb=mix(vec3(0.30,0.32,0.30),vec3(0.55,0.62,0.72),hemi);"+
-      "vec3 col=vCol*(amb+vec3(1.0,0.92,0.80)*diff*0.85);"+
-      // building windows (type 1): lit grid, brighter at dusk/night via sun height
-      "if(vType>0.5&&vType<1.5&&abs(n.y)<0.5){vec2 g=vec2((vPos.x+vPos.z)*0.55,vPos.y/3.0);"+
-      "vec2 f=fract(g);float win=step(0.25,f.x)*step(f.x,0.75)*step(0.3,f.y)*step(f.y,0.8);"+
-      "float lit=step(0.45,fract(floor(g.x)*0.37+floor(g.y)*0.61));"+
-      "float night=clamp(1.2-uSun.y*1.6,0.15,1.0);"+
-      "col=mix(col,vec3(1.0,0.82,0.45)*(0.5+night),win*lit*night);"+
-      "col=mix(col,vec3(0.35,0.55,0.75),win*(1.0-lit)*0.7);"+
-      "float mull=step(f.x,0.07)+step(0.93,f.x)+step(f.y,0.08)+step(0.92,f.y);"+
-      "col=mix(col,col*0.45,clamp(mull,0.0,1.0)*0.55);"+
-      "float gf=step(0.86,fract(vPos.y/3.0))*step(vPos.y,3.4);col=mix(col,vec3(0.45,0.68,0.82),gf*0.5);}" +
-      // water / wet road / car paint reflections (type 2 water, 4 glossy)
-      "if(vType>1.5&&vType<2.5){float w=sin(vPos.x*0.35+uTime*1.6)*sin(vPos.z*0.3-uTime*1.2);"+
-      "col+=vec3(0.10,0.16,0.20)*max(w,0.0);vec3 vd=normalize(uCam-vPos);"+
-      "float spec=pow(max(dot(reflect(-normalize(uSun),n),vd),0.0),42.0);col+=vec3(1.0,0.9,0.7)*spec*(0.35+0.4*uGrade.z);}"+
-      "if(vType>3.5&&vType<4.5){vec3 vd=normalize(uCam-vPos);"+
-      "float spec=pow(max(dot(reflect(-normalize(uSun),n),vd),0.0),60.0);col+=vec3(1.0)*spec*(0.25+0.3*uGrade.z);}"+
-      // emissive signs / neon / marker (type 5)
-      "if(vType>4.5&&vType<5.5){col=vCol*(1.15+0.25*sin(uTime*2.4+vPos.x));}"+
-      "if(vType>8.5){float ca=sin(vPos.x*1.4+uTime*1.8)*sin(vPos.z*1.25-uTime*1.5);"
-      +"col+=vec3(0.25,0.45,0.5)*pow(max(ca,0.0),3.0);}"
-      +"if(vType>6.5&&vType<7.5){float wear=0.75+0.25*sin(vPos.x*7.0)*sin(vPos.z*7.0);col=vCol*wear*(0.55+0.6*diff);}" +
-      "float alpha=1.0;if(vType>7.5&&vType<8.5){col=vCol*1.25;alpha=0.16;}"
-      +"if(vType>1.5&&vType<2.5){vec3 vd2=normalize(uCam-vPos);float fres=pow(1.0-max(dot(vd2,n),0.0),2.0);alpha=0.78+0.2*fres;col+=vec3(0.35,0.5,0.6)*fres*0.55;}" +
+      "vCol=aCol;vNorm=aNorm;vPos=p;vUv=aUv;vType=aType;vTex=aTex;vRough=aRough;"+
+      "vShadow=uLightMVP*vec4(p,1.0);gl_Position=uMVP*vec4(p,1.0);}";
+    final String FS="#version 300 es\nprecision highp float;"+
+      "in vec3 vCol;in vec3 vNorm;in vec3 vPos;in vec2 vUv;in float vType;in float vTex;in float vRough;in vec4 vShadow;"+
+      "uniform vec3 uSun;uniform vec3 uSunCol;uniform vec3 uSkyAmb;uniform vec3 uGndAmb;"+
+      "uniform vec3 uFogCol;uniform vec2 uFogDist;uniform float uTime;uniform vec3 uCam;uniform vec3 uGrade;"+
+      "uniform sampler2D uAtlas;uniform sampler2D uShadow;uniform float uShadowOn;out vec4 frag;"+
+      "vec2 tileUv(float tile,vec2 uv){float tx=mod(tile,4.0);float ty=floor(tile/4.0);"+
+      "vec2 f=fract(uv);f=0.012+f*0.976;return vec2((tx+f.x)*0.25,(ty+1.0-f.y)*0.25);}"+
+      "float shadowFac(){if(uShadowOn<0.5)return 1.0;vec3 sc=vShadow.xyz/vShadow.w*0.5+0.5;"+
+      "if(sc.x<0.0||sc.x>1.0||sc.y<0.0||sc.y>1.0||sc.z>1.0)return 1.0;"+
+      "float bias=max(0.0016*(1.0-max(dot(normalize(vNorm),normalize(uSun)),0.0)),0.00045);"+
+      "float sum=0.0;vec2 texel=vec2(1.0/2048.0);"+
+      "for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){"+
+      "float d=texture(uShadow,sc.xy+vec2(float(i),float(j))*texel).r;"+
+      "sum+=(sc.z-bias>d)?0.0:1.0;}return sum/9.0;}"+
+      "void main(){vec3 n=normalize(vNorm);if(!gl_FrontFacing)n=-n;"+
+      "vec3 albedo=vCol;float alpha=1.0;"+
+      "if(vTex>-0.5){vec4 tx=texture(uAtlas,tileUv(vTex,vUv));"+
+      "if(vTex>13.5){if(tx.a<0.42)discard;alpha=1.0;albedo=tx.rgb*1.25;}"+
+      "else albedo=tx.rgb*mix(vec3(1.0),vCol*1.55,0.62);"+
+      // cheap bump from texture luminance gradient
+      "float lum=dot(tx.rgb,vec3(0.333));float bx=dFdx(lum);float by=dFdy(lum);"+
+      "n=normalize(n+vec3(bx,by,bx)*1.4);}"+
+      "vec3 vd=normalize(uCam-vPos);float rough=vRough;"+
+      // building windows overlay (type 1): framed glass, lit at dusk/night
+      "if(vType>0.5&&vType<1.5&&abs(n.y)<0.55){vec2 g=vec2((vPos.x+vPos.z)/1.9,vPos.y/3.0);"+
+      "vec2 f=fract(g);float win=step(0.24,f.x)*step(f.x,0.78)*step(0.34,f.y)*step(f.y,0.82);"+
+      "float lit=step(0.5,fract(floor(g.x)*0.37+floor(g.y)*0.61));"+
+      "float night=clamp(0.85-uSun.y*2.2,0.0,1.0);"+
+      "vec3 glass=mix(vec3(0.10,0.16,0.22),vec3(1.15,0.78,0.42),lit*night);"+
+      "glass+=vec3(0.35,0.45,0.55)*pow(1.0-max(dot(vd,n),0.0),2.0)*0.8;"+
+      "albedo=mix(albedo,glass,win*0.92);rough=mix(rough,0.18,win);"+
+      "float mull=step(f.x,0.05)+step(0.95,f.x)+step(f.y,0.06)+step(0.94,f.y);"+
+      "albedo=mix(albedo,albedo*0.4,clamp(mull,0.0,1.0)*0.6);"+
+      "float gf=step(0.82,fract(vPos.y/3.0))*step(vPos.y,3.4);"+
+      "albedo=mix(albedo,vec3(0.16,0.26,0.34),gf*0.55);rough=mix(rough,0.15,gf);}"+
+      // water (type 2): animated normal, fresnel sky reflection, sun glitter
+      "if(vType>1.5&&vType<2.5){vec2 wp=vPos.xz;"+
+      "vec3 wn=normalize(vec3(sin(wp.x*0.55+uTime*1.7)*0.16+sin(wp.x*1.7-uTime*2.3)*0.06,1.0,"+
+      "cos(wp.y*0.48-uTime*1.4)*0.16+cos(wp.y*1.9+uTime*1.9)*0.06));n=wn;rough=0.07;"+
+      "float fres=pow(1.0-max(dot(vd,n),0.0),3.0);"+
+      "albedo=mix(albedo*0.72,uFogCol*1.05,0.25+0.65*fres);alpha=0.80+0.18*fres;}"+
+      "float diff=max(dot(n,normalize(uSun)),0.0);"+
+      "float sh=(vType>4.5&&vType<5.5)?1.0:shadowFac();"+
+      "float hemi=0.5+0.5*n.y;vec3 amb=mix(uGndAmb,uSkyAmb,hemi);"+
+      "vec3 col=albedo*(amb+uSunCol*diff*sh);"+
+      // GGX-ish specular
+      "vec3 hv=normalize(normalize(uSun)+vd);float ndh=max(dot(n,hv),0.0);"+
+      "float a2=rough*rough;float ggx=a2/(3.14159*pow(ndh*ndh*(a2-1.0)+1.0,2.0));"+
+      "float fres2=0.04+0.96*pow(1.0-max(dot(vd,hv),0.0),5.0);"+
+      "col+=uSunCol*ggx*fres2*diff*sh*0.55;"+
+      "if(vType>4.5&&vType<5.5)col=albedo*(1.5+0.35*sin(uTime*2.4+vPos.x));"+ // emissive neon/signs
+      "if(vType>8.5&&vType<9.5){float ca=sin(vPos.x*1.4+uTime*1.8)*sin(vPos.z*1.25-uTime*1.5);"+
+      "col+=vec3(0.3,0.5,0.55)*pow(max(ca,0.0),3.0);sh=1.0;}"+
+      "if(vType>6.5&&vType<7.5){float wear=0.8+0.2*sin(vPos.x*7.0)*sin(vPos.z*7.0);col=albedo*wear*(amb+uSunCol*diff*sh);}"+
+      "if(vType>7.5&&vType<8.5){col=albedo*1.3;alpha=0.15;}"+
+      // distance + height fog (aerial perspective)
       "float d=distance(uCam,vPos);float f=smoothstep(uFogDist.x,uFogDist.y,d);"+
-      "col=mix(col,uFogCol,f*alpha);"+
-      "float lum=dot(col,vec3(0.299,0.587,0.114));col=mix(vec3(lum),col,1.0+0.16*uGrade.x);"+
-      "col=mix(col,col*col*(3.0-2.0*col),0.28*uGrade.x);"+
-      "col=pow(max(col,vec3(0.0)),vec3(0.94))*1.05;gl_FragColor=vec4(col,alpha);}";
+      "float hf=exp(-max(vPos.y,0.0)*0.012)*0.25*smoothstep(60.0,700.0,d);"+
+      "col=mix(col,uFogCol,clamp(f+hf,0.0,1.0)*alpha);"+
+      "frag=vec4(col,alpha);}";
+    final String DEPTH_VS="#version 300 es\nlayout(location=0) in vec3 aPos;"+
+      "layout(location=3) in vec2 aUv;layout(location=4) in float aType;layout(location=5) in float aTex;"+
+      "uniform mat4 uLightMVP;uniform float uTime;out vec2 vUv;out float vTex;out float vType;"+
+      "void main(){vec3 p=aPos;"+
+      "if(aType>2.5&&aType<3.5){float s=sin(uTime*1.7+p.x*0.08+p.z*0.06)*0.13*max(0.0,p.y-1.0);p.x+=s;p.z+=s*0.6;}"+
+      "vUv=aUv;vTex=aTex;vType=aType;gl_Position=uLightMVP*vec4(p,1.0);}";
+    final String DEPTH_FS="#version 300 es\nprecision highp float;in vec2 vUv;in float vTex;in float vType;"+
+      "uniform sampler2D uAtlas;"+
+      "vec2 tileUv(float tile,vec2 uv){float tx=mod(tile,4.0);float ty=floor(tile/4.0);"+
+      "vec2 f=fract(uv);f=0.012+f*0.976;return vec2((tx+f.x)*0.25,(ty+1.0-f.y)*0.25);}"+
+      "void main(){if((vType>7.5&&vType<8.5)||vType>9.5)discard;"+
+      "if(vTex>13.5&&texture(uAtlas,tileUv(vTex,vUv)).a<0.5)discard;}";
+    final String SKY_VS="#version 300 es\nlayout(location=0) in vec3 aPos;"+
+      "uniform mat4 uInvVP;out vec3 vDir;"+
+      "void main(){vec4 wp=uInvVP*vec4(aPos.xy,1.0,1.0);vDir=wp.xyz/wp.w;"+
+      "gl_Position=vec4(aPos.xy,0.99999,1.0);}";
+    final String SKY_FS="#version 300 es\nprecision highp float;in vec3 vDir;"+
+      "uniform vec3 uSun;uniform vec3 uCam;uniform float uTime;uniform vec3 uFogCol;out vec4 frag;"+
+      "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}"+
+      "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);"+
+      "return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}"+
+      "float fbm(vec2 p){float v=0.0,a=0.55;for(int i=0;i<5;i++){v+=a*noise(p);p*=2.13;a*=0.52;}return v;}"+
+      "void main(){vec3 dir=normalize(vDir-uCam);vec3 sun=normalize(uSun);"+
+      "float h=clamp(dir.y,-1.0,1.0);float sunH=clamp(sun.y,-0.25,1.0);"+
+      "vec3 zen=mix(vec3(0.05,0.10,0.30),vec3(0.16,0.38,0.78),smoothstep(-0.05,0.55,sunH));"+
+      "vec3 hor=mix(vec3(0.10,0.10,0.18),vec3(0.72,0.82,0.92),smoothstep(-0.05,0.5,sunH));"+
+      "float warm=pow(max(dot(dir,sun),0.0),3.0)*smoothstep(0.45,0.02,abs(sunH-0.08));"+
+      "hor=mix(hor,vec3(1.05,0.52,0.26),warm*0.85);"+
+      "vec3 col=mix(hor,zen,pow(clamp(h,0.0,1.0),0.55));"+
+      "col=mix(col,uFogCol,smoothstep(0.06,-0.08,h));"+
+      "float sd=max(dot(dir,sun),0.0);"+
+      "col+=vec3(1.2,0.85,0.55)*pow(sd,350.0)*3.2;"+      // sun disc
+      "col+=vec3(1.0,0.62,0.34)*pow(sd,18.0)*0.42;"+       // sun glow / god-ray halo
+      "col+=vec3(0.9,0.75,0.6)*pow(sd,4.0)*0.10;"+
+      // clouds: projected fbm, lit warm near sun
+      "if(dir.y>0.012){vec2 cp=dir.xz/(dir.y+0.16)*1.35+vec2(uTime*0.006,uTime*0.0022);"+
+      "float cl=fbm(cp*1.6);float cov=smoothstep(0.52,0.78,cl)*smoothstep(0.012,0.14,dir.y);"+
+      "vec3 cloudCol=mix(vec3(0.42,0.46,0.55),vec3(1.06,1.02,0.98),smoothstep(-0.02,0.5,sunH));"+
+      "cloudCol=mix(cloudCol,vec3(1.1,0.62,0.42),warm*0.7);"+
+      "cloudCol*=0.78+0.4*fbm(cp*4.2+7.0);col=mix(col,cloudCol,cov*0.82);}"+
+      // stars at night
+      "float night=smoothstep(0.02,-0.14,sun.y);"+
+      "if(night>0.0&&dir.y>0.0){vec2 sp=dir.xz/(dir.y+0.35)*90.0;"+
+      "float st=step(0.9975,hash(floor(sp)))*night*smoothstep(0.0,0.25,dir.y);"+
+      "col+=vec3(0.9,0.95,1.0)*st*(0.6+0.4*sin(uTime*3.0+hash(floor(sp))*40.0));}"+
+      // moon
+      "vec3 moonDir=normalize(vec3(-sun.x,0.55,-0.4));"+
+      "col+=vec3(0.85,0.9,1.0)*smoothstep(0.9993,0.9997,max(dot(dir,moonDir),0.0))*night*1.4;"+
+      "frag=vec4(col,1.0);}";
+    final String POST_VS="#version 300 es\nlayout(location=0) in vec3 aPos;out vec2 vUv;"+
+      "void main(){vUv=aPos.xy*0.5+0.5;gl_Position=vec4(aPos.xy,0.0,1.0);}";
+    final String BRIGHT_FS="#version 300 es\nprecision highp float;in vec2 vUv;"+
+      "uniform sampler2D uTex;out vec4 frag;"+
+      "void main(){vec3 c=texture(uTex,vUv).rgb;float l=max(c.r,max(c.g,c.b));"+
+      "frag=vec4(c*smoothstep(0.72,1.25,l),1.0);}";
+    final String BLUR_FS="#version 300 es\nprecision highp float;in vec2 vUv;"+
+      "uniform sampler2D uTex;uniform vec2 uDir;out vec4 frag;"+
+      "void main(){vec3 c=texture(uTex,vUv).rgb*0.227;"+
+      "c+=(texture(uTex,vUv+uDir*1.38).rgb+texture(uTex,vUv-uDir*1.38).rgb)*0.316;"+
+      "c+=(texture(uTex,vUv+uDir*3.23).rgb+texture(uTex,vUv-uDir*3.23).rgb)*0.070;"+
+      "frag=vec4(c,1.0);}";
+    final String POST_FS="#version 300 es\nprecision highp float;in vec2 vUv;"+
+      "uniform sampler2D uTex;uniform sampler2D uBloom;uniform vec2 uRes;uniform vec3 uGrade;out vec4 frag;"+
+      "vec3 aces(vec3 x){return clamp(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14),0.0,1.0);}"+
+      "void main(){vec2 px=1.0/uRes;"+
+      // FXAA-lite: blend toward 3x3 average where luma contrast is high
+      "vec3 c=texture(uTex,vUv).rgb;"+
+      "vec3 n=texture(uTex,vUv+vec2(0.0,px.y)).rgb;vec3 s=texture(uTex,vUv-vec2(0.0,px.y)).rgb;"+
+      "vec3 e=texture(uTex,vUv+vec2(px.x,0.0)).rgb;vec3 w=texture(uTex,vUv-vec2(px.x,0.0)).rgb;"+
+      "float lc=dot(c,vec3(0.299,0.587,0.114));"+
+      "float lmax=max(lc,max(max(dot(n,vec3(0.333)),dot(s,vec3(0.333))),max(dot(e,vec3(0.333)),dot(w,vec3(0.333)))));"+
+      "float lmin=min(lc,min(min(dot(n,vec3(0.333)),dot(s,vec3(0.333))),min(dot(e,vec3(0.333)),dot(w,vec3(0.333)))));"+
+      "float edge=clamp((lmax-lmin)*2.4,0.0,0.65);"+
+      "c=mix(c,(n+s+e+w)*0.25,edge*0.55);"+
+      "c+=texture(uBloom,vUv).rgb*(0.55+0.35*uGrade.x);"+
+      "c*=1.12;vec3 mapped=aces(c);"+
+      "float lum=dot(mapped,vec3(0.299,0.587,0.114));"+
+      "mapped=mix(vec3(lum),mapped,1.0+0.14*uGrade.x);"+
+      "vec2 q=vUv-0.5;mapped*=1.0-dot(q,q)*0.55;"+   // vignette
+      "frag=vec4(pow(mapped,vec3(0.96)),1.0);}";
+    float[] quadVerts={-1,-1,0, 1,-1,0, -1,1,0, 1,1,0};
+    FloatBuffer quadBuf;
     public void onSurfaceCreated(GL10 gl,EGLConfig cfg){
-      prog=makeProg(VS,FS);aPos=GLES20.glGetAttribLocation(prog,"aPos");
-      aCol=GLES20.glGetAttribLocation(prog,"aCol");aNorm=GLES20.glGetAttribLocation(prog,"aNorm");
-      aType=GLES20.glGetAttribLocation(prog,"aType");uMVP=GLES20.glGetUniformLocation(prog,"uMVP");
-      uSun=GLES20.glGetUniformLocation(prog,"uSun");uFogCol=GLES20.glGetUniformLocation(prog,"uFogCol");
-      uFogDist=GLES20.glGetUniformLocation(prog,"uFogDist");uTime=GLES20.glGetUniformLocation(prog,"uTime");
-      uCam=GLES20.glGetUniformLocation(prog,"uCam");uGrade=GLES20.glGetUniformLocation(prog,"uGrade");
-      GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_BLEND);
-      GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);buf=ByteBuffer.allocateDirect(verts.length*4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer();}
-    public void onSurfaceChanged(GL10 gl,int w,int h){vw=w;vh=h;GLES20.glViewport(0,0,w,h);
+      prog=makeProg(VS,FS);depthProg=makeProg(DEPTH_VS,DEPTH_FS);
+      skyProg=makeProg(SKY_VS,SKY_FS);postProg=makeProg(POST_VS,POST_FS);
+      brightProg=makeProg(POST_VS,BRIGHT_FS);blurProg=makeProg(POST_VS,BLUR_FS);
+      GLES30.glEnable(GLES30.GL_DEPTH_TEST);
+      buf=ByteBuffer.allocateDirect(verts.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+      quadBuf=ByteBuffer.allocateDirect(quadVerts.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+      quadBuf.put(quadVerts);quadBuf.position(0);
+      atlasTex=loadAtlas();makeShadowFbo();
+      String ext=GLES30.glGetString(GLES30.GL_EXTENSIONS);
+      hdrFbo=ext!=null&&ext.contains("GL_EXT_color_buffer_float");
+    }
+    int loadAtlas(){try{
+      Bitmap bmp=BitmapFactory.decodeStream(getAssets().open("atlas.png"));
+      int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+      float[] aniso=new float[1];
+      GLES30.glGetFloatv(0x84FF,aniso,0); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+      if(aniso[0]>1)GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D,0x84FE,Math.min(8f,aniso[0]));
+      GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,bmp,0);
+      GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);bmp.recycle();
+      return id[0];}catch(Exception e){return 0;}}
+    void makeShadowFbo(){
+      int[] id=new int[1];GLES30.glGenTextures(1,id,0);shadowTex=id[0];
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
+      GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,2048,2048,0,
+        GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+      int[] fb=new int[1];GLES30.glGenFramebuffers(1,fb,0);shadowFbo=fb[0];
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+      GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,
+        GLES30.GL_TEXTURE_2D,shadowTex,0);
+      GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);
+      GLES30.glReadBuffer(GLES30.GL_NONE);
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+    int makeColorFbo(int w,int h,boolean hdr,int[] texOut){
+      int[] id=new int[1];GLES30.glGenTextures(1,id,0);texOut[0]=id[0];
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+      if(hdr)GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA16F,w,h,0,
+        GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,null);
+      else GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA8,w,h,0,
+        GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,null);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+      int[] fb=new int[1];GLES30.glGenFramebuffers(1,fb,0);
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fb[0]);
+      GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,
+        GLES30.GL_TEXTURE_2D,id[0],0);
+      return fb[0];}
+    void ensureFbos(int w,int h){
+      if(w==fboW&&h==fboH&&sceneFbo!=0)return;
+      int[] del={sceneTex,sceneDepth,bloomTexA,bloomTexB};
+      GLES30.glDeleteTextures(4,del,0);
+      int[] delf={sceneFbo,bloomFboA,bloomFboB};GLES30.glDeleteFramebuffers(3,delf,0);
+      fboW=w;fboH=h;int[] t=new int[1];
+      sceneFbo=makeColorFbo(w,h,hdrFbo,t);sceneTex=t[0];
+      int[] rb=new int[1];GLES30.glGenRenderbuffers(1,rb,0);sceneDepth=rb[0];
+      GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,sceneDepth);
+      GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT24,w,h);
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,sceneFbo);
+      GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,
+        GLES30.GL_RENDERBUFFER,sceneDepth);
+      bloomFboA=makeColorFbo(Math.max(2,w/4),Math.max(2,h/4),hdrFbo,t);bloomTexA=t[0];
+      bloomFboB=makeColorFbo(Math.max(2,w/4),Math.max(2,h/4),hdrFbo,t);bloomTexB=t[0];
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+    public void onSurfaceChanged(GL10 gl,int w,int h){vw=w;vh=h;GLES30.glViewport(0,0,w,h);
       try{MainActivity.this.gl.getHolder().setFixedSize(Math.max(320,w*renderScale/100),Math.max(240,h*renderScale/100));}catch(Exception ignored){}}
-    int shader(int t,String s){int id=GLES20.glCreateShader(t);GLES20.glShaderSource(id,s);
-      GLES20.glCompileShader(id);return id;}
-    int makeProg(String vs,String fs){int p=GLES20.glCreateProgram();
-      GLES20.glAttachShader(p,shader(GLES20.GL_VERTEX_SHADER,vs));
-      GLES20.glAttachShader(p,shader(GLES20.GL_FRAGMENT_SHADER,fs));
-      GLES20.glLinkProgram(p);return p;}
+    int shader(int t,String s){int id=GLES30.glCreateShader(t);GLES30.glShaderSource(id,s);
+      GLES30.glCompileShader(id);
+      int[] ok=new int[1];GLES30.glGetShaderiv(id,GLES30.GL_COMPILE_STATUS,ok,0);
+      if(ok[0]==0)android.util.Log.e("SakuraJade","shader: "+GLES30.glGetShaderInfoLog(id));
+      return id;}
+    int makeProg(String vs,String fs){int p=GLES30.glCreateProgram();
+      GLES30.glAttachShader(p,shader(GLES30.GL_VERTEX_SHADER,vs));
+      GLES30.glAttachShader(p,shader(GLES30.GL_FRAGMENT_SHADER,fs));
+      GLES30.glLinkProgram(p);return p;}
+    void bindVerts(){
+      buf.clear();buf.put(verts,0,vn);buf.position(0);
+      int stride=56;
+      for(int i=0;i<7;i++)GLES30.glEnableVertexAttribArray(i);
+      buf.position(0);GLES30.glVertexAttribPointer(0,3,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(3);GLES30.glVertexAttribPointer(1,3,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(6);GLES30.glVertexAttribPointer(2,3,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(9);GLES30.glVertexAttribPointer(3,2,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(11);GLES30.glVertexAttribPointer(4,1,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(12);GLES30.glVertexAttribPointer(5,1,GLES30.GL_FLOAT,false,stride,buf);
+      buf.position(13);GLES30.glVertexAttribPointer(6,1,GLES30.GL_FLOAT,false,stride,buf);}
+    void drawQuad(int program){
+      GLES30.glUseProgram(program);
+      GLES30.glDisable(GLES30.GL_DEPTH_TEST);GLES30.glDepthMask(false);
+      quadBuf.position(0);GLES30.glEnableVertexAttribArray(0);
+      GLES30.glVertexAttribPointer(0,3,GLES30.GL_FLOAT,false,12,quadBuf);
+      GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP,0,4);
+      GLES30.glDepthMask(true);GLES30.glEnable(GLES30.GL_DEPTH_TEST);}
+    int uni(int p,String n){return GLES30.glGetUniformLocation(p,n);}
     // --- geometry helpers (all metres) ---
     void v(double x,double y,double z,int col,double nx,double ny,double nz,float type){
-      if(vn+10>verts.length)return;verts[vn++]=(float)x;verts[vn++]=(float)y;verts[vn++]=(float)z;
+      if(vn+14>verts.length)return;
+      double u=0,vv=0;
+      if(curTex>=0){float sc=TEX_SCALE[curTex];
+        if(Math.abs(ny)>=Math.abs(nx)&&Math.abs(ny)>=Math.abs(nz)){u=x/sc;vv=z/sc;}
+        else if(Math.abs(nx)>=Math.abs(nz)){u=z/sc;vv=y/sc;}
+        else{u=x/sc;vv=y/sc;}}
+      verts[vn++]=(float)x;verts[vn++]=(float)y;verts[vn++]=(float)z;
       verts[vn++]=((col>>16)&255)/255f;verts[vn++]=((col>>8)&255)/255f;verts[vn++]=(col&255)/255f;
-      verts[vn++]=(float)nx;verts[vn++]=(float)ny;verts[vn++]=(float)nz;verts[vn++]=type;}
+      verts[vn++]=(float)nx;verts[vn++]=(float)ny;verts[vn++]=(float)nz;
+      verts[vn++]=(float)u;verts[vn++]=(float)vv;
+      verts[vn++]=type;verts[vn++]=curTex;verts[vn++]=curRough;}
     void quad(double[] a,double[] b,double[] c,double[] d,int col,float type){
       double[] n=normal(a,b,c);
       v(a[0],a[1],a[2],col,n[0],n[1],n[2],type);v(b[0],b[1],b[2],col,n[0],n[1],n[2],type);
@@ -1420,33 +1603,87 @@ public class MainActivity extends Activity {
     void box(double x,double y,double z,double w,double h,double d,int col,float type){
       double x1=x-w/2,x2=x+w/2,z1=z-d/2,z2=z+d/2,y2=y+h;
       quad(new double[]{x1,y2,z1},new double[]{x2,y2,z1},new double[]{x2,y2,z2},new double[]{x1,y2,z2},col,type);
-      quad(new double[]{x1,y,z2},new double[]{x2,y,z2},new double[]{x2,y2,z2},new double[]{x1,y2,z2},shade(col,0.92),type);
-      quad(new double[]{x2,y,z1},new double[]{x1,y,z1},new double[]{x1,y2,z1},new double[]{x2,y2,z1},shade(col,0.8),type);
-      quad(new double[]{x2,y,z2},new double[]{x2,y,z1},new double[]{x2,y2,z1},new double[]{x2,y2,z2},shade(col,0.86),type);
-      quad(new double[]{x1,y,z1},new double[]{x1,y,z2},new double[]{x1,y2,z2},new double[]{x1,y2,z1},shade(col,0.74),type);}
+      quad(new double[]{x1,y,z2},new double[]{x2,y,z2},new double[]{x2,y2,z2},new double[]{x1,y2,z2},col,type);
+      quad(new double[]{x2,y,z1},new double[]{x1,y,z1},new double[]{x1,y2,z1},new double[]{x2,y2,z1},col,type);
+      quad(new double[]{x2,y,z2},new double[]{x2,y,z1},new double[]{x2,y2,z1},new double[]{x2,y2,z2},col,type);
+      quad(new double[]{x1,y,z1},new double[]{x1,y,z2},new double[]{x1,y2,z2},new double[]{x1,y2,z1},col,type);}
     /** rotated box (yaw) */
     void rbox(double x,double y,double z,double w,double h,double d,double yaw,int col,float type){
       double s=Math.sin(yaw),co=Math.cos(yaw);
       double[][] c=new double[8][3];int i=0;
       for(double yy:new double[]{y,y+h})for(double zz:new double[]{-d/2,d/2})for(double xx:new double[]{-w/2,w/2}){
         c[i][0]=x+xx*co+zz*s;c[i][1]=yy;c[i][2]=z-xx*s+zz*co;i++;}
-      // indices: 0..3 bottom (z-,x- / z-,x+ / z+,x- / z+,x+), 4..7 top
       quad(c[4],c[5],c[7],c[6],col,type);
-      quad(c[2],c[3],c[7],c[6],shade(col,0.92),type);
-      quad(c[1],c[0],c[4],c[5],shade(col,0.8),type);
-      quad(c[3],c[1],c[5],c[7],shade(col,0.86),type);
-      quad(c[0],c[2],c[6],c[4],shade(col,0.74),type);}
+      quad(c[2],c[3],c[7],c[6],col,type);
+      quad(c[1],c[0],c[4],c[5],col,type);
+      quad(c[3],c[1],c[5],c[7],col,type);
+      quad(c[0],c[2],c[6],c[4],col,type);}
     int shade(int col,double f){int r=(int)(((col>>16)&255)*f),g=(int)(((col>>8)&255)*f),b=(int)((col&255)*f);
-      return (r<<16)|(g<<8)|b;}
+      return (Math.min(255,r)<<16)|(Math.min(255,g)<<8)|Math.min(255,b);}
     void cone(double x,double y,double z,double r,double h,int col,int seg,float type){
       for(int i=0;i<seg;i++){double a1=i*2*Math.PI/seg,a2=(i+1)*2*Math.PI/seg;
         double[] p1={x+Math.cos(a1)*r,y,z+Math.sin(a1)*r},p2={x+Math.cos(a2)*r,y,z+Math.sin(a2)*r},
                  top={x,y+h,z};
         double[] n=normal(p1,p2,top);
         v(p1[0],p1[1],p1[2],col,n[0],n[1],n[2],type);v(p2[0],p2[1],p2[2],col,n[0],n[1],n[2],type);
-        v(top[0],top[1],top[2],shade(col,1.0),n[0],n[1],n[2],type);}}
+        v(top[0],top[1],top[2],col,n[0],n[1],n[2],type);}}
+    /** pitched prism roof, ridge along x (or z if ridgeZ), with eaves overhang */
+    void prismRoof(double x,double y,double z,double w,double h,double d,int col,boolean ridgeZ){
+      double hw=w/2,hd=d/2;
+      if(!ridgeZ){
+        quad(new double[]{x-hw,y,z-hd},new double[]{x+hw,y,z-hd},new double[]{x+hw,y+h,z},new double[]{x-hw,y+h,z},col,0);
+        quad(new double[]{x+hw,y,z+hd},new double[]{x-hw,y,z+hd},new double[]{x-hw,y+h,z},new double[]{x+hw,y+h,z},col,0);
+        double[] n1=normal(new double[]{x-hw,y,z-hd},new double[]{x-hw,y+h,z},new double[]{x-hw,y,z+hd});
+        v(x-hw,y,z-hd,col,n1[0],n1[1],n1[2],0);v(x-hw,y+h,z,col,n1[0],n1[1],n1[2],0);v(x-hw,y,z+hd,col,n1[0],n1[1],n1[2],0);
+        double[] n2=normal(new double[]{x+hw,y,z+hd},new double[]{x+hw,y+h,z},new double[]{x+hw,y,z-hd});
+        v(x+hw,y,z+hd,col,n2[0],n2[1],n2[2],0);v(x+hw,y+h,z,col,n2[0],n2[1],n2[2],0);v(x+hw,y,z-hd,col,n2[0],n2[1],n2[2],0);
+        box(x,y+h-0.08,z,w+0.3,0.22,0.5,shade(col,0.8),0); // ridge cap
+      }else{
+        quad(new double[]{x-hw,y,z+hd},new double[]{x-hw,y,z-hd},new double[]{x,y+h,z-hd},new double[]{x,y+h,z+hd},col,0);
+        quad(new double[]{x+hw,y,z-hd},new double[]{x+hw,y,z+hd},new double[]{x,y+h,z+hd},new double[]{x,y+h,z-hd},col,0);
+        double[] n1=normal(new double[]{x-hw,y,z-hd},new double[]{x,y+h,z-hd},new double[]{x+hw,y,z-hd});
+        v(x-hw,y,z-hd,col,n1[0],n1[1],n1[2],0);v(x,y+h,z-hd,col,n1[0],n1[1],n1[2],0);v(x+hw,y,z-hd,col,n1[0],n1[1],n1[2],0);
+        double[] n2=normal(new double[]{x+hw,y,z+hd},new double[]{x,y+h,z+hd},new double[]{x-hw,y,z+hd});
+        v(x+hw,y,z+hd,col,n2[0],n2[1],n2[2],0);v(x,y+h,z+hd,col,n2[0],n2[1],n2[2],0);v(x-hw,y,z+hd,col,n2[0],n2[1],n2[2],0);
+        box(x,y+h-0.08,z,0.5,0.22,d+0.3,shade(col,0.8),0);}}
+    /** vertical cylinder (trunk, pole, wheel hub, tank) */
+    void cyl(double x,double y,double z,double r,double h,int col,int seg,float type){
+      for(int i=0;i<seg;i++){double a1=i*2*Math.PI/seg,a2=(i+1)*2*Math.PI/seg;
+        double c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);
+        quad(new double[]{x+c1*r,y,z+s1*r},new double[]{x+c2*r,y,z+s2*r},
+             new double[]{x+c2*r,y+h,z+s2*r},new double[]{x+c1*r,y+h,z+s1*r},col,type);}
+      disc(x,y+h,z,r,col,type);}
+    /** sphere with smooth normals (head, canopy core, balls) */
+    void sphere(double x,double y,double z,double r,int col,int seg,float type){
+      for(int i=0;i<seg;i++){double ph1=i*Math.PI/seg,ph2=(i+1)*Math.PI/seg;
+        for(int j=0;j<seg*2;j++){double th1=j*Math.PI/seg,th2=(j+1)*Math.PI/seg;
+          double[][] p=new double[4][3];double[] ph={ph1,ph1,ph2,ph2};double[] th={th1,th2,th2,th1};
+          for(int k=0;k<4;k++){p[k][0]=x+r*Math.sin(ph[k])*Math.cos(th[k]);
+            p[k][1]=y+r*Math.cos(ph[k]);p[k][2]=z+r*Math.sin(ph[k])*Math.sin(th[k]);}
+          int[] order={0,1,2,0,2,3};
+          for(int k:order){double[] q=p[k];
+            v(q[0],q[1],q[2],col,(q[0]-x)/r,(q[1]-y)/r,(q[2]-z)/r,type);}}}}
+    /** alpha foliage card, double-sided in shader */
+    void card(double x,double y,double z,double w,double h,double yaw,int col){
+      double ux=Math.cos(yaw)*w/2,uz=-Math.sin(yaw)*w/2;
+      double nx=Math.sin(yaw),nz=Math.cos(yaw);
+      double[][] p={{x-ux,y,z-uz},{x+ux,y,z+uz},{x+ux,y+h,z+uz},{x-ux,y+h,z-uz}};
+      // explicit card UVs 0..1 (override planar): emit manually
+      double[][] uv={{0,0},{1,0},{1,1},{0,1}};int[] order={0,1,2,0,2,3};
+      for(int k:order){double[] q=p[k];
+        if(vn+14>verts.length)return;
+        verts[vn++]=(float)q[0];verts[vn++]=(float)q[1];verts[vn++]=(float)q[2];
+        verts[vn++]=((col>>16)&255)/255f;verts[vn++]=((col>>8)&255)/255f;verts[vn++]=(col&255)/255f;
+        verts[vn++]=(float)nx;verts[vn++]=0.35f;verts[vn++]=(float)nz;
+        verts[vn++]=(float)uv[k][0];verts[vn++]=(float)uv[k][1];
+        verts[vn++]=3f;verts[vn++]=curTex;verts[vn++]=0.95f;}}
+    /** thin quad wire/cable between two points */
+    void wire(double x1,double y1,double z1,double x2,double y2,double z2,int col){
+      double mx=(x1+x2)/2,my=Math.min(y1,y2)-Math.hypot(x2-x1,z2-z1)*0.045,mz=(z1+z2)/2; // sag
+      quad(new double[]{x1,y1,z1},new double[]{mx,my,mz},new double[]{mx,my-0.05,mz},new double[]{x1,y1-0.05,z1},col,0);
+      quad(new double[]{mx,my,mz},new double[]{x2,y2,z2},new double[]{x2,y2-0.05,z2},new double[]{mx,my-0.05,mz},col,0);}
     void disc(double x,double y,double z,double r,int col,float type){
-      int seg=20;for(int i=0;i<seg;i++){double a1=i*2*Math.PI/seg,a2=(i+1)*2*Math.PI/seg;
+      int seg=24;for(int i=0;i<seg;i++){double a1=i*2*Math.PI/seg,a2=(i+1)*2*Math.PI/seg;
         v(x,y,z,col,0,1,0,type);v(x+Math.cos(a1)*r,y,z+Math.sin(a1)*r,col,0,1,0,type);
         v(x+Math.cos(a2)*r,y,z+Math.sin(a2)*r,col,0,1,0,type);}}
     void vdisc(double x,double y,double z,double r,int col,float type,double yaw){
@@ -1466,19 +1703,26 @@ public class MainActivity extends Activity {
     double hash(double a,double b){double s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s);}
     boolean near(double x,double z,double vd){return Math.abs(x-px)<vd&&Math.abs(z-pz)<vd;}
 
-    public void onDrawFrame(GL10 gl){tick();vn=0;
+    public void onDrawFrame(GL10 gl){tick();vn=0;curTex=-1;curRough=0.88f;
       double t=(System.currentTimeMillis()-start)/1000.0;
-      // sun / sky
-      double sunAng=(timeOfDay-6)/12*Math.PI; // 6h east -> 18h west
+      double sunAng=(timeOfDay-6)/12*Math.PI;
       double sunY=Math.sin(sunAng),sunX=Math.cos(sunAng);
       boolean night=sunY<-0.05;
-      float[] sky=night?new float[]{0.03f,0.05f,0.12f}:
-        sunY<0.35?new float[]{0.98f,0.55f,0.35f}:new float[]{0.45f,0.72f,0.95f};
-      if(weather==1||weather==3)sky=new float[]{0.45f,0.5f,0.55f};
-      if(diving&&waterDepth>=1.1)sky=new float[]{0.04f,0.32f,0.42f}; // underwater teal
-      GLES20.glClearColor(sky[0],sky[1],sky[2],1);
-      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
-      // camera
+      // sun direction (from scene toward sun), warm at low angles like HANAMI golden hour
+      double sunDx=sunX,sunDy=Math.max(sunY,-0.18),sunDz=0.42;
+      double sl=Math.hypot(sunDx,Math.hypot(sunDy,sunDz));sunDx/=sl;sunDy/=sl;sunDz/=sl;
+      float warm=(float)Math.max(0,Math.min(1,1.15-sunY*1.5));
+      float[] sunCol={1.25f,1.12f-0.34f*warm,0.95f-0.48f*warm};
+      if(night)sunCol=new float[]{0.10f,0.13f,0.22f};
+      if(weather==1||weather==3){sunCol[0]*=0.45f;sunCol[1]*=0.48f;sunCol[2]*=0.55f;}
+      float[] skyAmb=night?new float[]{0.05f,0.07f,0.13f}:
+        new float[]{0.34f+0.10f*warm,0.42f,0.55f-0.10f*warm};
+      float[] gndAmb=night?new float[]{0.03f,0.035f,0.04f}:new float[]{0.20f,0.19f,0.15f};
+      float[] fogCol=night?new float[]{0.035f,0.05f,0.11f}:
+        sunY<0.4?new float[]{0.94f,0.58f,0.38f}:new float[]{0.62f,0.76f,0.90f};
+      if(weather==1||weather==3)fogCol=new float[]{0.52f,0.56f,0.60f};
+      if(diving&&waterDepth>=1.1)fogCol=new float[]{0.04f,0.32f,0.42f};
+      // camera (unchanged gameplay cameras)
       boolean underWater=diving&&waterDepth>=1.1&&vehicle==0;
       double camH=(driving||vehicle!=0?3.2:WorldData.EYE_M+playerY+swimY)+alt+(skydiving?skyY:0);
       if(waterDepth>=1.1&&vehicle==0&&!driving)camH=Math.max(0.55+swimY,camH-0.85);
@@ -1492,37 +1736,124 @@ public class MainActivity extends Activity {
         else{lx=droneX+Math.sin(droneYaw)*60;ly=droneAlt-14;lz=droneZ+Math.cos(droneYaw)*60;}}
       if(inside){cx=px-Math.sin(pyaw)*6.5;cz=pz-Math.cos(pyaw)*6.5;cy=2.6;
         lx=px+Math.sin(pyaw)*10;ly=1.6;lz=pz+Math.cos(pyaw)*10;}
-      if(waterDepth>=1.1&&vehicle==0&&!driving&&!inside){cy=Math.max(0.35,cy+swimY*0.7);
-        ly+=swimY*0.7;}
+      if(waterDepth>=1.1&&vehicle==0&&!driving&&!inside){cy=Math.max(0.35,cy+swimY*0.7);ly+=swimY*0.7;}
       if(selfie&&vehicle==0&&!driving){cx=px+Math.sin(pyaw)*2.6;cz=pz+Math.cos(pyaw)*2.6;
         cy=WorldData.EYE_M+0.25;lx=px;ly=1.55;lz=pz;}
-      if(skydiving){cx=px-Math.sin(pyaw)*9;cz=pz-Math.cos(pyaw)*9;cy=skyY+3.5;
-        lx=px;ly=skyY-2;lz=pz;}
-      android.opengl.Matrix.perspectiveM(proj,0,68,(float)vw/Math.max(1,vh),0.3f,4200f);
+      if(skydiving){cx=px-Math.sin(pyaw)*9;cz=pz-Math.cos(pyaw)*9;cy=skyY+3.5;lx=px;ly=skyY-2;lz=pz;}
+      if(screen==S_TITLE||screen==S_MODES){ // live 3D backdrop: slow orbit over seaside town hero scene
+        WorldData.Region hr=WorldData.regions(mode).get(mode==0?10:3);
+        double oa=t*0.045;cx=hr.x+Math.cos(oa)*165;cz=hr.z+Math.sin(oa)*165+40;cy=42+Math.sin(t*0.11)*9;
+        lx=hr.x-10;ly=7;lz=hr.z+42;}
+      android.opengl.Matrix.perspectiveM(proj,0,(float)(driving?68+Math.min(9,Math.abs(speed)*0.14):68),(float)vw/Math.max(1,vh),0.3f,4200f);
       android.opengl.Matrix.setLookAtM(view,0,(float)cx,(float)cy,(float)cz,(float)lx,(float)ly,(float)lz,0,1,0);
       android.opengl.Matrix.multiplyMM(mvp,0,proj,0,view,0);
       buildWorld(t,cx,cy,cz);
-      GLES20.glUseProgram(prog);
-      buf.clear();buf.put(verts,0,vn);buf.position(0);
-      GLES20.glEnableVertexAttribArray(aPos);GLES20.glEnableVertexAttribArray(aCol);
-      GLES20.glEnableVertexAttribArray(aNorm);GLES20.glEnableVertexAttribArray(aType);
-      buf.position(0);GLES20.glVertexAttribPointer(aPos,3,GLES20.GL_FLOAT,false,40,buf);
-      buf.position(3);GLES20.glVertexAttribPointer(aCol,3,GLES20.GL_FLOAT,false,40,buf);
-      buf.position(6);GLES20.glVertexAttribPointer(aNorm,3,GLES20.GL_FLOAT,false,40,buf);
-      buf.position(9);GLES20.glVertexAttribPointer(aType,1,GLES20.GL_FLOAT,false,40,buf);
-      GLES20.glUniformMatrix4fv(uMVP,1,false,mvp,0);
-      GLES20.glUniform3f(uSun,(float)sunX,(float)Math.max(0.12,sunY),0.35f);
-      GLES20.glUniform3f(uFogCol,sky[0],sky[1],sky[2]);
+      ensureFbos(Math.max(2,vw),Math.max(2,vh));
+      bindVerts();
+      boolean shadowOn=!night&&!inside&&quality>0;
+      // --- shadow pass: tight ortho frustum following player ---
+      if(shadowOn){
+        double ext=quality==2?190:140;
+        double lx2=px+sunDx*420,ly2=sunDy*420+60,lz2=pz+sunDz*420;
+        android.opengl.Matrix.orthoM(lightProj,0,(float)-ext,(float)ext,(float)-ext,(float)ext,10f,950f);
+        android.opengl.Matrix.setLookAtM(lightView,0,(float)lx2,(float)ly2,(float)lz2,
+          (float)px,0,(float)pz,0,1,0);
+        android.opengl.Matrix.multiplyMM(lightMvp,0,lightProj,0,lightView,0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+        GLES30.glViewport(0,0,2048,2048);
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+        GLES30.glUseProgram(depthProg);
+        GLES30.glUniformMatrix4fv(uni(depthProg,"uLightMVP"),1,false,lightMvp,0);
+        GLES30.glUniform1f(uni(depthProg,"uTime"),(float)t);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,atlasTex);
+        GLES30.glUniform1i(uni(depthProg,"uAtlas"),0);
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL);
+        GLES30.glPolygonOffset(1.6f,4f);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,vn/14);
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL);
+      }else android.opengl.Matrix.setIdentityM(lightMvp,0);
+      // --- scene pass into HDR FBO ---
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,sceneFbo);
+      GLES30.glViewport(0,0,fboW,fboH);
+      GLES30.glClearColor(fogCol[0],fogCol[1],fogCol[2],1);
+      GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+      // sky dome first (depth far, no depth write)
+      if(!inside){
+        float[] inv=new float[16];android.opengl.Matrix.invertM(inv,0,mvp,0);
+        GLES30.glUseProgram(skyProg);
+        GLES30.glUniformMatrix4fv(uni(skyProg,"uInvVP"),1,false,inv,0);
+        GLES30.glUniform3f(uni(skyProg,"uSun"),(float)sunDx,(float)sunDy,(float)sunDz);
+        GLES30.glUniform3f(uni(skyProg,"uCam"),(float)cx,(float)cy,(float)cz);
+        GLES30.glUniform1f(uni(skyProg,"uTime"),(float)t);
+        GLES30.glUniform3f(uni(skyProg,"uFogCol"),fogCol[0],fogCol[1],fogCol[2]);
+        drawQuad(skyProg);
+      }
+      GLES30.glUseProgram(prog);
+      GLES30.glEnable(GLES30.GL_BLEND);
+      GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA,GLES30.GL_ONE_MINUS_SRC_ALPHA);
+      GLES30.glUniformMatrix4fv(uni(prog,"uMVP"),1,false,mvp,0);
+      GLES30.glUniformMatrix4fv(uni(prog,"uLightMVP"),1,false,lightMvp,0);
+      GLES30.glUniform3f(uni(prog,"uSun"),(float)sunDx,(float)sunDy,(float)sunDz);
+      GLES30.glUniform3f(uni(prog,"uSunCol"),sunCol[0],sunCol[1],sunCol[2]);
+      GLES30.glUniform3f(uni(prog,"uSkyAmb"),skyAmb[0],skyAmb[1],skyAmb[2]);
+      GLES30.glUniform3f(uni(prog,"uGndAmb"),gndAmb[0],gndAmb[1],gndAmb[2]);
+      GLES30.glUniform3f(uni(prog,"uFogCol"),fogCol[0],fogCol[1],fogCol[2]);
       float fogFar=(diving&&waterDepth>=1.1)?95:weather==3?420:weather==1?900:viewDist()*2.6f;
-      GLES20.glUniform2f(uFogDist,fogFar*0.35f,fogFar);
-      GLES20.glUniform1f(uTime,(float)t);
-      GLES20.glUniform3f(uCam,(float)cx,(float)cy,(float)cz);
-      GLES20.glUniform3f(uGrade,hdrColour?1f:0f,sharpen?1f:0f,reflQuality);
-      GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,vn/10);
+      GLES30.glUniform2f(uni(prog,"uFogDist"),fogFar*0.32f,fogFar);
+      GLES30.glUniform1f(uni(prog,"uTime"),(float)t);
+      GLES30.glUniform3f(uni(prog,"uCam"),(float)cx,(float)cy,(float)cz);
+      GLES30.glUniform3f(uni(prog,"uGrade"),hdrColour?1f:0f,sharpen?1f:0f,reflQuality);
+      GLES30.glUniform1f(uni(prog,"uShadowOn"),shadowOn?1f:0f);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,atlasTex);
+      GLES30.glUniform1i(uni(prog,"uAtlas"),0);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
+      GLES30.glUniform1i(uni(prog,"uShadow"),1);
+      GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,vn/14);
+      GLES30.glDisable(GLES30.GL_BLEND);
+      // --- bloom: bright pass + separable blur at quarter res ---
+      int bw=Math.max(2,fboW/4),bh=Math.max(2,fboH/4);
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFboA);
+      GLES30.glViewport(0,0,bw,bh);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,sceneTex);
+      GLES30.glUseProgram(brightProg);
+      GLES30.glUniform1i(uni(brightProg,"uTex"),0);
+      drawQuad(brightProg);
+      for(int i=0;i<2;i++){
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFboB);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,bloomTexA);
+        GLES30.glUseProgram(blurProg);
+        GLES30.glUniform1i(uni(blurProg,"uTex"),0);
+        GLES30.glUniform2f(uni(blurProg,"uDir"),1f/bw,0);
+        drawQuad(blurProg);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFboA);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,bloomTexB);
+        GLES30.glUseProgram(blurProg);
+        GLES30.glUniform1i(uni(blurProg,"uTex"),0);
+        GLES30.glUniform2f(uni(blurProg,"uDir"),0,1f/bh);
+        drawQuad(blurProg);
+      }
+      // --- composite to screen: ACES + bloom + FXAA-lite + vignette ---
+      GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+      GLES30.glViewport(0,0,vw,vh);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,sceneTex);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+      GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,bloomTexA);
+      GLES30.glUseProgram(postProg);
+      GLES30.glUniform1i(uni(postProg,"uTex"),0);
+      GLES30.glUniform1i(uni(postProg,"uBloom"),1);
+      GLES30.glUniform2f(uni(postProg,"uRes"),vw,vh);
+      GLES30.glUniform3f(uni(postProg,"uGrade"),hdrColour?1f:0f,sharpen?1f:0f,reflQuality);
+      drawQuad(postProg);
+      GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
       if(capturePhoto){capturePhoto=false;savePhoto();}
     }
     void savePhoto(){try{int w=vw,h=vh;IntBuffer ib=IntBuffer.allocate(w*h);
-      GLES20.glReadPixels(0,0,w,h,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,ib);
+      GLES30.glReadPixels(0,0,w,h,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,ib);
       Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
       int[] pix=new int[w*h];ib.get(pix);
       for(int i=0;i<pix.length;i++){int c=pix[i];pix[i]=0xFF000000|((c&0xFF)<<16)|(c&0xFF00)|((c>>16)&0xFF);}
@@ -1541,18 +1872,21 @@ public class MainActivity extends Activity {
       int vd=viewDist();List<WorldData.Region> rs=WorldData.regions(mode);
       WorldData.Region here=nearestRegion();
       // ground base + biome discs
-      flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,mode==0?0x5E8F4E:0x6B9455,0);
+      curTex=T_GRASS;flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,0xB9C4A8,0);curTex=-1;
       int[] biomeCol={0x8A8D91,0xC2B280,0x6E7F5C,0xE8EEF2,0x3F7A3A,0xD9B36C,0x5E8F6E,0x7FB069,0x4A4E69};
-      for(WorldData.Region r:rs){if(dist(px,pz,r.x,r.z)<vd+r.r+400)disc(r.x,0.0,r.z,r.r,biomeCol[r.biome],0);}
+      int[] biomeTex={T_CONCRETE,T_SAND,T_DIRT,T_CONCRETE,T_GRASS,T_SAND,T_GRASS,T_GRASS,T_CONCRETE};
+      for(WorldData.Region r:rs){if(dist(px,pz,r.x,r.z)<vd+r.r+400){curTex=biomeTex[r.biome];
+        disc(r.x,0.0,r.z,r.r,r.biome==3?0xFFFFFF:0xCFCFC4,0);curTex=-1;}}
       // sea (south/east edges + harbour water)
       flatQuad(px-vd-600,WorldData.worldH(mode)-500,px+vd+600,WorldData.worldH(mode)+800,0.15,0x1D6FA5,2);
       flatQuad(WorldData.worldW(mode)-500,pz-vd-600,WorldData.worldW(mode)+800,pz+vd+600,0.15,0x1D6FA5,2);
       buildWaterBodies(rs,here,t,vd);
       // roads between regions (7 m = 2 lanes) + centre dashes near
       for(int i=0;i<rs.size()-1;i++){WorldData.Region a=rs.get(i),b=rs.get(i+1);
-        strip(a.x,a.z,b.x,b.z,7,0.06,weather==1?0x2B2F36:0x3A3F47,weather==1?4:0);}
+        curTex=T_ASPHALT;curRough=weather==1?0.25f:0.92f;
+        strip(a.x,a.z,b.x,b.z,7,0.06,0xD8DCE2,weather==1?4:0);curTex=-1;curRough=0.88f;}
       for(int i=0;i<rs.size();i+=3){WorldData.Region a=rs.get(i),b=rs.get((i+4)%rs.size());
-        strip(a.x,a.z,b.x,b.z,7,0.055,0x3A3F47,0);}
+        curTex=T_ASPHALT;strip(a.x,a.z,b.x,b.z,7,0.055,0xD8DCE2,0);curTex=-1;}
       // centre dashes + edge lines on inter-region roads near player (type 7 road paint)
       for(int i=0;i<rs.size()-1;i++){WorldData.Region a=rs.get(i),b=rs.get(i+1);
         double dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
@@ -1563,8 +1897,9 @@ public class MainActivity extends Activity {
           strip(x+uz*3.3,z-ux*3.3,x+ux*22+uz*3.3,z+uz*22-ux*3.3,0.22,0.085,0xFACC15,7);}}
       // crosswalk + sidewalks on main street of current region
       for(int i=0;i<7;i++)box(here.x-24+i*8,0.1,here.z+70,4.6,0.05,5.6,0xF8FAFC,7);
-      strip(here.x-420,here.z+62.5,here.x+420,here.z+62.5,2.2,0.08,0x9AA3AD,0);
-      strip(here.x-420,here.z+77.5,here.x+420,here.z+77.5,2.2,0.08,0x9AA3AD,0);
+      curTex=T_CONCRETE;
+      strip(here.x-420,here.z+62.5,here.x+420,here.z+62.5,2.2,0.08,0xC8CCD2,0);
+      strip(here.x-420,here.z+77.5,here.x+420,here.z+77.5,2.2,0.08,0xC8CCD2,0);curTex=-1;
       // city grids, buildings, trees, props per region
       for(WorldData.Region r:rs){if(dist(px,pz,r.x,r.z)>vd+r.r)continue;
         buildRegion(r,t,vd);}
@@ -1577,11 +1912,30 @@ public class MainActivity extends Activity {
       double span=2400,ph=(trainT%(span*2));double toff=ph<span?-span/2+ph:span/2-(ph-span);
       double tx=here.x+toff,tz=here.z-140;
       for(int carI=0;carI<4;carI++){double cxp=tx-carI*21*(ph<span?1:-1);
+        curRough=0.35f;
         rbox(cxp,0.6,tz,20,3.4,2.9,Math.PI/2,mode==0?0x2E9E5B:0xC0392B,4);
         rbox(cxp,3.95,tz,19,0.3,2.6,Math.PI/2,0xE5E7EB,0);
-        rbox(cxp,2.2,tz,19.6,1.0,3.0,Math.PI/2,0x1F2937,1);}
-      box(here.x-140,0,here.z-165,60,5,14,0x8D6E63,1); // station
-      cone(here.x-140,5,here.z-165,34,4,0x374151,4,0);
+        rbox(cxp,2.2,tz,19.6,1.0,3.0,Math.PI/2,0x1F2937,1);
+        rbox(cxp,1.05,tz,19.8,0.34,2.96,Math.PI/2,0xF8FAFC,4); // livery stripe
+        for(double bx2:new double[]{-7,7}){ // bogies + wheels
+          rbox(cxp+bx2,0.08,tz,3.4,0.55,2.2,Math.PI/2,0x1F2937,0);
+          for(double wz2:new double[]{-1.1,1.1})for(double wx2:new double[]{-0.95,0.95})
+            vdisc(cxp+bx2+wx2,0.42,tz+wz2,0.42,0x111827,4,0);}
+        // pantograph diamond + contact strip
+        wire(cxp-1.6,4.25,tz,cxp,5.6,tz,0x374151);wire(cxp+1.6,4.25,tz,cxp,5.6,tz,0x374151);
+        box(cxp,5.6,tz,2.6,0.12,0.5,0x1F2937,4);
+        for(double dx2:new double[]{-8.5,-3,3,8.5}) // sliding doors
+          rbox(cxp+dx2,0.75,tz+1.47,1.5,2.15,0.08,0,0xE5E7EB,4);
+        if(carI==0)rbox(cxp+(ph<span?10.05:-10.05),1.5,tz,0.12,0.6,1.9,0,0xFFF7CC,5); // headlight
+        curRough=0.88f;}
+      // overhead catenary poles + wire along track
+      for(double s3=-900;s3<900;s3+=90){if(!near(here.x+s3,here.z-140,vd))continue;
+        cyl(here.x+s3,0,here.z-146,0.16,6.4,0x6B7280,7,4);
+        box(here.x+s3,6.1,here.z-143,0.16,0.16,6.4,0x6B7280,4);}
+      wire(here.x-900,5.75,here.z-140,here.x+900,5.75,here.z-140,0x1F2937);
+      curTex=T_BRICK;box(here.x-140,0,here.z-165,60,5,14,0xD8C4B2,1);curTex=-1; // station
+      curTex=T_ROOF;prismRoof(here.x-140,5,here.z-165,63,4.2,17,0x8A929E,false);curTex=-1;
+      box(here.x-140,0,here.z-156.5,56,0.5,4.5,0x9AA3AD,0); // platform
       // level crossing barriers + lights
       for(double sgn:new double[]{-1,1}){box(here.x+sgn*9,0,here.z-140,0.3,3.2,0.3,0xFACC15,0);
         box(here.x+sgn*9,3.2,here.z-140,0.7,0.7,0.7,(int)(t*2)%2==0?0xEF4444:0x7F1D1D,5);}
@@ -1591,13 +1945,25 @@ public class MainActivity extends Activity {
       rbox(bx,2.2+bob,bz,6,2.6,3.6,boatYaw,0x2563EB,1);
       box(bx,4.8+bob,bz,0.25,4,0.25,0x6B7280,0);
       for(int i=0;i<8;i++)disc(bx-Math.sin(boatYaw)*(8+i*3),0.2,bz-Math.cos(boatYaw)*(8+i*3),2.2+i*0.9,0xBFE9FF,8); // wake
-      box(here.x+178,0,here.z+82,44,1.1,7,0x8D6E63,0); // dock planks (climb out here)
+      curTex=T_WOOD;box(here.x+178,0,here.z+82,44,1.1,7,0xC9A87C,0);curTex=-1; // dock planks
       for(double s3=-20;s3<=20;s3+=8)box(here.x+178+s3,0,here.z+86,0.5,1.6,0.5,0x5B4636,0);
       // cafe / post office / garage buildings (enterable via Interact)
+      // hero street detail: stone lanterns, bicycles, crates, grass tufts, flower beds
+      for(int i=0;i<8;i++){double lx=here.x-150+i*42,lz=here.z+64;if(!near(lx,lz,vd))continue;
+        curTex=T_STONE;cyl(lx,0,lz,0.42,0.5,0xB8B2A6,8,0);cyl(lx,0.5,lz,0.2,1.15,0xA8A29A,8,0);
+        box(lx,1.65,lz,0.85,0.75,0.85,0xB8B2A6,0);curTex=-1;
+        box(lx,1.82,lz,0.5,0.42,0.5,0xFDE68A,5);cone(lx,2.4,lz,0.85,0.55,0x8A929E,4,0);}
+      for(int i=0;i<5;i++){double bx2=here.x-92+i*9,bz2=here.z+30;if(near(bx2,bz2,vd))bikeModel(bx2,bz2,0.25+i*0.12);}
+      for(int i=0;i<9;i++){double cx2=here.x+78+(i%3)*2.4,cz2=here.z+30+(i/3)*2.4;
+        if(near(cx2,cz2,vd)){curTex=T_WOOD;box(cx2,(i/3)*0.0,cz2,2.1,1.15,2.1,0xC9A87C,0);curTex=-1;}}
+      for(int i=0;i<130;i++){double gx=px-150+hash(i,41)*300,gz=pz-150+hash(i,42)*300;
+        if(Math.abs(gz-(here.z+70))<7)continue;
+        curTex=T_LEAF;card(gx,0,gz,1.7,1.05,hash(i,43)*3.14,0xDCECCB);curTex=-1;
+        if(i%5==0)box(gx,0,gz,0.34,0.5,0.34,new int[]{0xF472B6,0xFACC15,0xFFFFFF,0xA78BFA}[i%4],3);}
       shopBuilding(here.x-60,here.z+40,0xFFF3E0,0xB45309,"cafe");
       shopBuilding(here.x+55,here.z+40,0xE0F2FE,0x0369A1,"post");
-      box(here.x,0,here.z+150,34,7,24,0x374151,1);
-      box(here.x,7,here.z+150,36,0.6,26,0x111827,0);
+      curTex=T_CORR;box(here.x,0,here.z+150,34,7,24,0x9AA8B5,1);curTex=-1;
+      curTex=T_METAL;box(here.x,7,here.z+150,36,0.6,26,0x8A929E,0);curTex=-1;
       box(here.x,0,here.z+137,20,4.5,0.4,0xF59E0B,5); // garage sign glow
       // enterable POI buildings: mall/showroom/bank/police/hospital/school/hotel/shops
       int[] poiCol={0xEC4899,0x38BDF8,0x22C55E,0x1D4ED8,0xF8FAFC,0xF59E0B,0xA78BFA,0xF472B6,0xFB923C,0x22D3EE};
@@ -1605,7 +1971,7 @@ public class MainActivity extends Activity {
       for(int i=0;i<pois.length;i++){double x=here.x+Double.parseDouble(pois[i][1]),
           z=here.z+Double.parseDouble(pois[i][2]);if(!near(x,z,vd))continue;
         double hh=pois[i][0].contains("Mall")?22:pois[i][0].contains("Hotel")||pois[i][0].contains("Hospital")?30:13;
-        box(x,0,z,44,hh,34,0xE7D8C9,1);box(x,hh,z,46,1.2,36,poiCol[i],0);
+        curTex=i%3==0?T_BRICK:T_PLASTER;box(x,0,z,44,hh,34,0xE7D8C9,1);curTex=-1;box(x,hh,z,46,1.2,36,poiCol[i],0);
         box(x,0,z-17.2,3.2,WorldData.DOOR_M+0.6,0.3,0x5B4636,0);
         box(x,5.2,z-17.3,30,2.2,0.35,poiCol[i],5); // big glowing sign
         if(pois[i][0].contains("Showroom"))for(int k=0;k<3;k++)
@@ -1689,20 +2055,6 @@ public class MainActivity extends Activity {
         if(i%2==0)cone(x,0,z,0.35,0.8,0xF97316,8,0);else box(x,0,z,1.1,1.1,1.1,0xA16207,0);
         if(driving&&dist(px,pz,x,z)<2.6&&Math.abs(speed)>3){brokenProps.add(key);
           runOnUiThread(()->{wanted=Math.min(6,wanted+1);wantedTimer=40;toast("💥 Prop smashed! ★"+wanted);beep(ToneGenerator.TONE_PROP_NACK);});}}
-      // sun/moon + god-ray glow billboards
-      double sunAng=(timeOfDay-6)/12*Math.PI;
-      double sx=px+Math.cos(sunAng)*2600,sy=Math.max(-200,Math.sin(sunAng)*1600),sz=pz-1800;
-      if(sy>0){double yawToSun=Math.atan2(sx-px,sz-pz);
-        vdisc(sx,sy,sz,620,0xFFD97A,8,yawToSun);vdisc(sx,sy,sz,340,0xFFE29A,8,yawToSun);
-        vdisc(sx,sy,sz,165,0xFFF3B0,5,yawToSun);
-        // god rays fanning from sun toward ground
-        for(int i=-3;i<=3;i++){double rx=sx+i*210;
-          quad(new double[]{rx-26,sy,sz},new double[]{rx+26,sy,sz},
-               new double[]{px+i*330,0,pz-420},new double[]{px+i*330-120,0,pz-420},0xFFE9B8,8);}}
-      else vdisc(px-Math.cos(sunAng)*2600,900,pz-1800,110,0xE5E7EB,5,Math.atan2(-Math.cos(sunAng)*2600,-1800));
-      // clouds
-      for(int i=0;i<14;i++){double x=px-1600+((i*613+t*7)%3200),z=pz-1400+((i*389)%2600);
-        box(x,260+((i*47)%90),z,240,16,90,0xFFFFFF,0);box(x+90,275+((i*47)%90),z+20,160,14,70,0xF8FAFC,0);}
       // falling petals/leaves + rain/snow particles + splashes/puddles
       particles(t,here);
       if(weather==1)for(int i=0;i<26;i++){double x=px-120+hash(i,3)*240,z=pz-120+hash(i,7)*240;
@@ -1711,12 +2063,35 @@ public class MainActivity extends Activity {
     int paintColor(){int[] c={0xE86A92,0x2E9E7B,0x2B6CB0,0x111827,0xF59E0B,0x7C3AED,0xF8FAFC,0xEF4444};
       return paint==0?GameLogic.CARS[carIdx].color:c[paint];}
     void shopBuilding(double x,double z,int wall,int roof,String kind){
-      box(x,0,z,18,6.2,14,wall,1);cone(x,6.2,z,13.5,3.4,roof,4,0);
-      box(x,0,z-7.1,2.0,WorldData.DOOR_M,0.25,0x5B4636,0); // real 2.1 m door
-      box(x-5,2.2,z-7.15,4.5,2.2,0.2,0xBAE6FD,4);box(x+5,2.2,z-7.15,4.5,2.2,0.2,0xBAE6FD,4);
+      curTex=T_PLASTER;box(x,0,z,18,6.2,14,wall,1);curTex=-1;
+      curTex=T_STONE;box(x,0,z,18.4,0.9,14.4,0xB8B2A6,0);curTex=-1;
+      curTex=T_ROOF;prismRoof(x,6.2,z,19.8,3.3,15.8,roof,false);curTex=-1;
+      curTex=T_WOOD;box(x,0,z-7.1,2.0,WorldData.DOOR_M,0.25,0xC9A87C,0);curTex=-1;
+      // shopfront glass with mullions + warm interior glow
+      box(x-5,1.1,z-7.15,6.4,2.9,0.18,0xFFE2B0,5);
+      box(x+5,1.1,z-7.15,6.4,2.9,0.18,0xFFE2B0,5);
+      for(int i=-2;i<=2;i++){box(x-5+i*1.6,1.1,z-7.28,0.14,2.9,0.1,0x5B4636,0);
+        box(x+5+i*1.6,1.1,z-7.28,0.14,2.9,0.1,0x5B4636,0);}
+      box(x-5,2.5,z-7.28,6.4,0.14,0.1,0x5B4636,0);box(x+5,2.5,z-7.28,6.4,0.14,0.1,0x5B4636,0);
+      // noren curtain strips over door (cloth sway type 6)
+      for(int i=-1;i<=1;i++)box(x+i*0.72,1.85,z-7.35,0.64,0.95,0.06,
+        kind.equals("cafe")?0x7C2D12:0x1D4ED8,6);
       box(x,4.9,z-7.2,11,1.1,0.3,kind.equals("cafe")?0xF59E0B:0x38BDF8,5); // glowing sign
-      for(int i=-1;i<=1;i++)box(x+i*5,0,z-10,1.4,0.9,1.4,0x8D6E63,0); // terrace tables
-      box(x+8,0,z-9,0.35,3.4,0.35,0x374151,0);box(x+8,3.4,z-9,0.8,0.8,0.8,0xFDE68A,5);} // lamp
+      // awning on posts + terrace tables/chairs/umbrella
+      box(x,3.35,z-9.4,16.5,0.16,4.6,kind.equals("cafe")?0xB45309:0x0369A1,3);
+      for(double sgn:new double[]{-7.8,7.8})cyl(x+sgn,0,z-11.4,0.09,3.35,0x5B4636,7,0);
+      for(int i=-1;i<=1;i++){cyl(x+i*5,0,z-10,0.09,0.95,0x374151,7,4);
+        cyl(x+i*5,0.95,z-10,0.95,0.09,0xF3E5D8,14,0);
+        box(x+i*5-1.25,0,z-10,0.55,0.62,0.55,0x8D6E63,0);
+        box(x+i*5+1.25,0,z-10,0.55,0.62,0.55,0x8D6E63,0);
+        cyl(x+i*5,0.72,z-10,0.16,0.16,0xFFFFFF,10,4);} // coffee cups
+      // paper lanterns on a string + lamp post + planter
+      wire(x-8,4.6,z-8.6,x+8,4.6,z-8.6,0x1F2937);
+      for(int i=0;i<7;i++){double lx=x-7+i*2.33,ly=4.28-Math.sin(i/6.0*Math.PI)*0.35;
+        sphere(lx,ly,z-8.6,0.34,i%2==0?0xFFD9A0:0xF9A8D4,7,5);}
+      box(x+8,0,z-9,0.35,3.4,0.35,0x374151,0);sphere(x+8,3.65,z-9,0.42,0xFDE68A,8,5);
+      curTex=T_WOOD;box(x-8.6,0,z-8.2,2.4,0.85,1.1,0xC9A87C,0);curTex=-1;
+      curTex=T_LEAF;card(x-8.6,0.8,z-8.2,2.6,1.5,0.4,0xE4EFD8);curTex=-1;}
     void carModel(double x,double z,double yaw,int col,double t){
       double susp=(driving&&x==carX)?Math.sin(t*22)*0.03*Math.min(1,Math.abs(speed)/20):0;
       double pitchB=(driving&&x==carX)?(gas?-0.02:brake?0.03:0):0;
@@ -1724,10 +2099,19 @@ public class MainActivity extends Activity {
       rbox(x-Math.sin(yaw)*0.15,0.94+susp+pitchB,z-Math.cos(yaw)*0.15,1.6,0.52,2.3,yaw,0x16202E,4); // glass cabin
       rbox(x+Math.sin(yaw)*2.31,0.55,z+Math.cos(yaw)*2.31,1.5,0.28,0.08,yaw,0xFFF7CC,5); // headlights
       rbox(x-Math.sin(yaw)*2.31,0.6,z-Math.cos(yaw)*2.31,1.5,0.24,0.08,yaw,0xEF4444,5); // tail lights
+      curRough=0.22f;
+      // sloped hood + trunk decks (profile, not a slab)
+      rbox(x+Math.sin(yaw)*1.72,0.86+susp,z+Math.cos(yaw)*1.72,1.66,0.16,1.25,yaw,shade(col,1.04),4);
+      rbox(x-Math.sin(yaw)*1.78,0.92+susp,z-Math.cos(yaw)*1.78,1.66,0.16,1.05,yaw,shade(col,0.98),4);
       for(double[] w:new double[][]{{-0.82,1.45},{0.82,1.45},{-0.82,-1.45},{0.82,-1.45}}){
         double wx=x+w[0]*Math.cos(yaw)+w[1]*Math.sin(yaw),wz=z-w[0]*Math.sin(yaw)+w[1]*Math.cos(yaw);
-        rbox(wx,0,wz,0.28,0.66,0.66,yaw,0x111111,0);
-        rbox(wx,0.18,wz,0.30,0.3,0.3,yaw,0xC0C6CE,4);} // alloy hubs
+        vdisc(wx,0.34,wz,0.345,0x14161A,0,yaw+Math.PI/2); // tyre sidewall
+        vdisc(wx,0.34,wz,0.20,0x2A2E36,4,yaw+Math.PI/2);  // rim well
+        for(int sp=0;sp<5;sp++){double sa=sp*1.256+(driving&&x==carX?t*Math.abs(speed)*0.9:0);
+          rbox(wx+Math.sin(yaw)*Math.cos(sa)*0.11,0.34+Math.sin(sa)*0.11-0.045,
+               wz+Math.cos(yaw)*Math.cos(sa)*0.11,0.30,0.09,0.09,yaw,0xC8CCD2,4);} // spokes
+        vdisc(wx,0.34,wz,0.07,0xE5E7EB,4,yaw+Math.PI/2);} // hub cap
+      curRough=0.88f;
       rbox(x-Math.sin(yaw)*2.05,1.18,z-Math.cos(yaw)*2.05,1.66,0.1,0.42,yaw,shade(col,0.75),4); // spoiler
       rbox(x-Math.sin(yaw)*2.0,0.92,z-Math.cos(yaw)*2.0,1.5,0.3,0.14,yaw,0x1F2937,0);
       for(double sgn:new double[]{-1,1}) // mirrors
@@ -1738,7 +2122,6 @@ public class MainActivity extends Activity {
         rbox(x+sgn*Math.cos(yaw)-Math.sin(yaw)*2.34,0.24,z-sgn*Math.sin(yaw)-Math.cos(yaw)*2.34,
           0.17,0.17,0.24,yaw,0xC0C6CE,4);
       rbox(x,0.2,z,1.86,0.2,4.4,yaw,shade(col,0.68),4); // side skirts / lower body
-      disc(x,0.04,z,2.7,0x2F3A2E,0); // soft contact shadow
       // drift smoke
       if(driving&&x==carX&&Math.abs(speed)>14&&Math.abs((steerL?-1:0)+(steerR?1:0)+joyX)>0.6)
         for(int i=0;i<6;i++)box(x-Math.sin(yaw)*(2+i),0.4+i*0.25,z-Math.cos(yaw)*(2+i),1+i*0.5,0.7,1+i*0.5,0xD1D5DB,0);
@@ -1748,7 +2131,8 @@ public class MainActivity extends Activity {
       rbox(x,0.85+bob,z,0.42,0.75,0.26,yaw,col,0); // torso / jacket
       rbox(x+Math.sin(yaw)*0.145,0.92+bob,z+Math.cos(yaw)*0.145,0.3,0.62,0.04,yaw,0xF8FAFC,0); // shirt front
       rbox(x,1.52+bob,z,0.2,0.14,0.2,yaw,0xE8B48C,0); // neck
-      rbox(x,1.62+bob,z,0.27,0.32,0.27,yaw,0xF2C9A0,0); // head, skin
+      sphere(x,1.76+bob,z,0.165,0xF2C9A0,8,0); // head, skin (smooth sphere)
+      sphere(x+Math.sin(yaw)*0.02,1.80+bob,z+Math.cos(yaw)*0.02,0.175,0x2B2118,8,0); // hair shell
       // close-up face: eyes, brows, nose, mouth (front of head)
       double fx=x+Math.sin(yaw)*0.145,fz=z+Math.cos(yaw)*0.145;
       for(double sgn:new double[]{-1,1}){
@@ -1770,8 +2154,7 @@ public class MainActivity extends Activity {
         rbox(ax,0.82+bob,az,0.13,0.68,0.13,yaw,col,0);
         rbox(ax,0.72+bob,az,0.12,0.16,0.12,yaw,0xF2C9A0,0);
         rbox(x+sgn*0.11*Math.cos(yaw)+Math.sin(yaw)*0.09,0,z-sgn*0.11*Math.sin(yaw)+Math.cos(yaw)*0.09,
-          0.15,0.1,0.3,yaw,0xF8FAFC,4);}
-      disc(x,0.03,z,0.55,0x2F3A2E,0);}
+          0.15,0.1,0.3,yaw,0xF8FAFC,4);}}
     void animals(WorldData.Region r,double t,int vd){
       // cat near cafe, dog following loop, deer in fields/forest, panda in Chengdu
       double cx=r.x-48+Math.sin(t*0.4)*8,cz=r.z+30+Math.cos(t*0.33)*6;
@@ -1791,13 +2174,11 @@ public class MainActivity extends Activity {
       for(double[] l:new double[][]{{-0.16,0.36},{0.16,0.36},{-0.16,-0.36},{0.16,-0.36}})
         rbox(x+l[0]*h*Math.cos(yaw)+l[1]*h*Math.sin(yaw),0,z-l[0]*h*Math.sin(yaw)+l[1]*h*Math.cos(yaw),
           h*0.13,h*0.5,h*0.13,yaw,shade(col,0.8),0);
-      rbox(x-Math.sin(yaw)*h*0.62,h*0.75+Math.sin(t*6)*0.05,z-Math.cos(yaw)*h*0.62,h*0.12,h*0.5,h*0.12,yaw,col,3); // tail wag
-      disc(x,0.03,z,h*0.7,0x2F3A2E,0);}
+      rbox(x-Math.sin(yaw)*h*0.62,h*0.75+Math.sin(t*6)*0.05,z-Math.cos(yaw)*h*0.62,h*0.12,h*0.5,h*0.12,yaw,col,3);}
     void panda(double x,double z,double t){double bob=Math.sin(t*2)*0.05;
       box(x,0.25+bob,z,1.0,0.95,1.5,0xF8FAFC,0);box(x,1.05+bob,z+0.85,0.75,0.7,0.7,0xF8FAFC,0);
       box(x-0.3,1.7+bob,z+0.85,0.28,0.28,0.2,0x111827,0);box(x+0.3,1.7+bob,z+0.85,0.28,0.28,0.2,0x111827,0);
-      box(x-0.2,1.25+bob,z+1.22,0.2,0.24,0.05,0x111827,0);box(x+0.2,1.25+bob,z+1.22,0.2,0.24,0.05,0x111827,0);
-      disc(x,0.03,z,1.1,0x2F3A2E,0);}
+      box(x-0.2,1.25+bob,z+1.22,0.2,0.24,0.05,0x111827,0);box(x+0.2,1.25+bob,z+1.22,0.2,0.24,0.05,0x111827,0);}
     void birds(double t){for(int f=0;f<3;f++)for(int i=0;i<9;i++){
       double a=t*0.07+f*2.1,x=px+Math.cos(a)*(180+f*90)+(i%3-1)*14,
              z=pz+Math.sin(a)*(180+f*90)+(i/3-1)*16,y=65+f*18+Math.sin(t*2+i)*3;
@@ -1955,8 +2336,10 @@ public class MainActivity extends Activity {
       // street grid roads inside region
       double gr=r.r*0.62;
       for(double s=-gr;s<=gr;s+=90){
-        if(near(r.x+s,r.z,vd+400))strip(r.x+s,r.z-gr,r.x+s,r.z+gr,7,0.05,0x3A3F47,weather==1?4:0);
-        if(near(r.x,r.z+s,vd+400))strip(r.x-gr,r.z+s,r.x+gr,r.z+s,7,0.05,0x3A3F47,weather==1?4:0);}
+        curTex=T_ASPHALT;curRough=weather==1?0.25f:0.92f;
+        if(near(r.x+s,r.z,vd+400))strip(r.x+s,r.z-gr,r.x+s,r.z+gr,7,0.05,0xD8DCE2,weather==1?4:0);
+        if(near(r.x,r.z+s,vd+400))strip(r.x-gr,r.z+s,r.x+gr,r.z+s,7,0.05,0xD8DCE2,weather==1?4:0);
+        curTex=-1;curRough=0.88f;}
       // buildings on blocks (deterministic streaming)
       double step=52;
       for(double gx=r.x-gr;gx<r.x+gr;gx+=step)for(double gz=r.z-gr;gz<r.z+gr;gz+=step){
@@ -1979,29 +2362,61 @@ public class MainActivity extends Activity {
           case 5:hgt=6+hsh*10;wall=0xE3C08D;break;
           default:hgt=6+hsh*13;wall=new int[]{0xF3E5D8,0xE8DCC8,0xDCE8DC,0xF0E0E0}[(int)(hsh*4)%4];}
         double w=16+hsh*14,d=16+hash(gz,gx)*12;
-        box(gx,0,gz,w,hgt,d,wall,1); // windows via shader (3 m floors)
-        // roof: pitched for low buildings, slab + water tank for towers
-        if(hgt<22)cone(gx,hgt,gz,Math.max(w,d)*0.72,3.2,
-          mode==0?0x374151:0x7C2D12,4,0);
-        else{box(gx,hgt,gz,w+0.6,0.7,d+0.6,0x1F2937,0);
-          box(gx+w*0.25,hgt+0.7,gz,3,2.6,3,0x6B7280,0);
+        // textured walls: plaster / brick / concrete by building, tinted
+        curTex=r.biome==8?T_CONCRETE:(hsh<0.4?T_PLASTER:hsh<0.72?T_BRICK:T_CONCRETE);
+        box(gx,0,gz,w,hgt,d,wall,1);curTex=-1; // windows via shader (3 m floors)
+        // stone base course + corner trim
+        curTex=T_STONE;box(gx,0,gz,w+0.35,0.9,d+0.35,0xB8B2A6,0);curTex=-1;
+        // roof: tiled pitched prism for low buildings, slab + tank for towers
+        if(hgt<22){curTex=T_ROOF;
+          prismRoof(gx,hgt,gz,w+1.6,2.6+hsh*1.6,d+1.6,mode==0?0x8A929E:0xC98A6B,hash(gz,gx)>0.5);
+          curTex=-1;
+          // gutters + downpipes
+          cyl(gx-w/2-0.55,0.4,gz-d/2-0.55,0.09,hgt-0.4,0x6B7280,6,4);
+          cyl(gx+w/2+0.55,0.4,gz+d/2+0.55,0.09,hgt-0.4,0x6B7280,6,4);}
+        else{curTex=T_CONCRETE;box(gx,hgt,gz,w+0.6,0.7,d+0.6,0x8A929E,0);curTex=-1;
+          cyl(gx+w*0.25,hgt+0.7,gz,1.7,2.8,0x9AA3AD,12,4); // water tank
           box(gx-w*0.3,hgt+0.7,gz+d*0.2,0.25,7,0.25,0x9CA3AF,0);
           box(gx-w*0.3,hgt+7.7,gz+d*0.2,0.6,0.6,0.6,0xEF4444,5);} // antenna beacon
-        // door (2.1 m) + sign + awning at street level
-        box(gx,0,gz-d/2-0.12,1.8,WorldData.DOOR_M,0.22,0x5B4636,0);
+        // door (2.1 m) wood + step + sign + awning at street level
+        curTex=T_WOOD;box(gx,0,gz-d/2-0.12,1.8,WorldData.DOOR_M,0.22,0xC9A87C,0);curTex=-1;
+        curTex=T_STONE;box(gx,0,gz-d/2-0.9,3.2,0.28,1.7,0xC4BEB2,0);curTex=-1;
         if(hsh>0.55)box(gx,3.4,gz-d/2-0.25,w*0.7,1.0,0.3,
           new int[]{0xEF4444,0x22C55E,0x3B82F6,0xF59E0B,0xEC4899}[(int)(hsh*9)%5],5);
         if(hsh>0.75)box(gx,2.7,gz-d/2-1.4,w*0.8,0.18,2.8,0x0F766E,3); // awning cloth sway
         box(gx,hgt-0.35,gz,w+0.9,0.55,d+0.9,shade(wall,0.82),0); // cornice
-        if(hgt>16)for(double fy=6;fy<hgt-3;fy+=6)
-          box(gx,fy,gz-d/2-0.85,w*0.72,0.22,1.7,0x8A97A5,0); // balcony slabs
+        if(hgt>16)for(double fy=6;fy<hgt-3;fy+=6){
+          box(gx,fy,gz-d/2-0.85,w*0.72,0.22,1.7,0x8A97A5,0); // balcony slab
+          box(gx,fy+0.22,gz-d/2-1.62,w*0.72,0.95,0.09,0x5B6B7A,4); // balcony rail glass
+          box(gx-w*0.24,fy+0.22,gz-d/2-0.5,1.15,0.85,0.55,0xC8CCD2,4);} // AC unit
         box(gx,0.12,gz-d/2-0.1,w*0.92,2.6,0.18,0x7FB6CC,4); // ground-floor glass
-        disc(gx,0.035,gz,Math.max(w,d)*0.62,0x33402F,0); // building shadow base
+        // low stone garden wall + hedge for houses
+        if(hgt<15&&hsh>0.35){curTex=T_STONE;
+          box(gx,0,gz-d/2-4.6,w*0.95,1.05,0.42,0xB8B2A6,0);curTex=-1;
+          box(gx,1.05,gz-d/2-4.6,w*0.95,0.5,0.6,0x3E7C3A,3);}
       }
       // street lamps along main street
       for(double s=-gr;s<gr;s+=55){if(!near(r.x+s,r.z+70,vd))continue;
         box(r.x+s,0,r.z+66,0.22,5.2,0.22,0x374151,0);
         box(r.x+s,5.2,r.z+66,0.65,0.4,0.65,timeOfDay>17.5||timeOfDay<6?0xFDE68A:0x9CA3AF,5);}
+      // utility poles with sagging wires (HANAMI street detail)
+      double prevPoleX=0;boolean havePole=false;
+      for(double s2=-gr;s2<gr;s2+=46){double poleX=r.x+s2,poleZ=r.z+58;
+        if(!near(poleX,poleZ,vd)){havePole=false;continue;}
+        curTex=T_WOOD;cyl(poleX,0,poleZ,0.17,9.5,0x8A7A66,8,0);curTex=-1;
+        box(poleX,8.6,poleZ,2.6,0.18,0.18,0x5B4636,0);
+        box(poleX,7.7,poleZ,2.0,0.16,0.16,0x5B4636,0);
+        cyl(poleX+0.55,7.9,poleZ,0.42,1.15,0x6B7280,10,4); // transformer can
+        if(havePole){wire(prevPoleX,8.6,poleZ,poleX,8.6,poleZ,0x1F2937);
+          wire(prevPoleX,7.7,poleZ,poleX,7.7,poleZ,0x1F2937);
+          wire(prevPoleX,9.4,poleZ,poleX,9.4,poleZ,0x1F2937);}
+        prevPoleX=poleX;havePole=true;}
+      // glowing vending machines near plaza
+      for(int i=0;i<3;i++){double vx=r.x-38+i*7,vz=r.z+52;if(!near(vx,vz,vd))continue;
+        box(vx,0,vz,1.25,1.95,0.85,new int[]{0xDC2626,0x2563EB,0x059669}[i],4);
+        box(vx,0.55,vz-0.46,0.95,1.25,0.06,0xDFF4FF,5);
+        for(int k=0;k<6;k++)box(vx-0.32+(k%3)*0.32,0.78+(k/3)*0.52,vz-0.5,0.2,0.34,0.05,
+          new int[]{0xF59E0B,0xEC4899,0x22C55E,0x38BDF8,0xEF4444,0xA78BFA}[k],5);}
       // flags (cloth wind)
       for(int i=0;i<6;i++){double x=r.x-150+i*60,z=r.z+118;if(!near(x,z,vd))continue;
         box(x,0,z,0.18,7,0.18,0x6B7280,0);
@@ -2010,20 +2425,32 @@ public class MainActivity extends Activity {
     }
     void tree(double x,double z,WorldData.Region r,double t){
       double hsh=hash(x,z);
-      if(r.biome==4&&hsh<0.55){ // bamboo cluster
-        for(int i=0;i<6;i++){double bx=x+(hash(x+i,z)-0.5)*7,bz=z+(hash(z,x+i)-0.5)*7;
-          box(bx,0,bz,0.28,9+hsh*5,0.28,0x4D9F4D,3);
-          cone(bx,8+hsh*5,bz,1.7,3.4,0x65B765,7,3);}return;}
-      box(x,0,z,0.55,3.4,0.55,0x5B4636,0); // trunk
-      rbox(x+0.9,2.2,z,0.22,2.2,0.22,0.7,0x5B4636,3); // branches
-      rbox(x-0.9,2.5,z+0.4,0.22,2.0,0.22,-0.7,0x5B4636,3);
-      int leaf=season==3||r.biome==3?0xDCE9E2:season==2?0xD97706:mode==0&&hsh<0.45?0xF4A7C3: // cherry
-               hsh<0.2?0xD97706:0x3E7C3A; // autumn / green
-      cone(x,2.7,z,2.9+hsh*1.4,4.4,shade(leaf,0.86),9,3); // layered canopy
-      cone(x+0.8,4.4,z-0.5,2.3+hsh,4.0,leaf,9,3);
-      cone(x-0.7,5.8,z+0.6,1.8+hsh*0.8,3.6,shade(leaf,1.12),9,3);
-      cone(x,7.4,z,1.15+hsh*0.5,2.8,shade(leaf,1.22),8,3);
-      disc(x,0.04,z,2.8,0x33402F,0);}
+      if(r.biome==4&&hsh<0.55){ // bamboo cluster: segmented culms + leaf cards
+        for(int i=0;i<7;i++){double bx=x+(hash(x+i,z)-0.5)*7,bz=z+(hash(z,x+i)-0.5)*7;
+          double bh=9+hsh*5+hash(i,x)*2.5;
+          cyl(bx,0,bz,0.15,bh,0x5FA85F,7,3);
+          for(double sy=1.6;sy<bh;sy+=1.6)cyl(bx,sy,bz,0.175,0.14,0x3E7C3A,7,3);
+          curTex=T_LEAF;card(bx,bh-2.6,bz,3.6,3.4,i*0.9,0xD8E8C8);
+          card(bx,bh-2.2,bz,3.2,3.0,i*0.9+1.57,0xC8DCB4);curTex=-1;}return;}
+      boolean cherry=mode==0&&hsh<0.45&&season!=3;
+      curTex=T_WOOD;cyl(x,0,z,0.30,3.6,0x9A8468,9,0);curTex=-1; // trunk
+      // gnarled branches reaching into canopy
+      for(int i=0;i<5;i++){double a=i*1.26+hsh*3;
+        double bx=x+Math.cos(a)*1.7,bz=z+Math.sin(a)*1.7;
+        wire(x,3.1,z,bx,5.2+hsh,bz,0x5B4636);
+        cyl(bx,4.6+hsh*0.5,bz,0.10,1.6,0x6B5340,6,3);}
+      int core=season==3||r.biome==3?0xDCE9E2:season==2?0xB45309:cherry?0xD98CAE:0x2F5D2E; // shaded canopy core
+      curTex=cherry?T_CHERRY:T_LEAF;
+      int tint=season==3||r.biome==3?0xEDF4F8:season==2?0xF0B27A:cherry?0xFFFFFF:0xE4EFD8;
+      // layered alpha foliage cards at varied yaw/height — dappled real shadows
+      card(x,3.9,z,6.4+hsh*1.6,4.6,hsh*3,tint);
+      card(x,3.9,z,6.4+hsh*1.6,4.6,hsh*3+1.57,tint);
+      card(x+0.9,5.6,z-0.6,5.2,4.0,hsh*3+0.78,tint);
+      card(x-0.8,5.9,z+0.7,4.8,3.8,hsh*3+2.35,tint);
+      card(x,7.2,z,3.9,3.2,hsh*3+0.4,tint);
+      card(x+1.6,4.6,z+1.2,4.2,3.4,hsh*3+1.1,tint);
+      card(x-1.7,4.8,z-1.1,4.0,3.2,hsh*3+2.8,tint);
+      curTex=-1;}
     void planeModel(double x,double z,double yaw,double altitude,double t){
       double y=1.6+altitude;
       rbox(x,y,z,3.4,3.2,34,yaw,0xF8FAFC,4); // fuselage (real ~34 m jet)
@@ -2031,16 +2458,14 @@ public class MainActivity extends Activity {
       rbox(x,y+0.7,z-1,30,0.35,5.5,yaw,0xE2E8F0,4); // wing 30 m span
       rbox(x-Math.sin(yaw)*16,y+3.4,z-Math.cos(yaw)*16,0.4,6,5,yaw,mode==0?0xE11D63:0x059669,4); // tail
       rbox(x-Math.sin(yaw)*16,y+1.4,z-Math.cos(yaw)*16,11,0.3,3.4,yaw,0xE2E8F0,4);
-      for(double sgn:new double[]{-1,1})rbox(x+sgn*7*Math.cos(yaw),y-1.2,z-sgn*7*Math.sin(yaw),1.8,1.8,4.4,yaw,0x334155,4);
-      if(altitude>2)disc(x,0.06,z,16,0x33402F,0);}
+      for(double sgn:new double[]{-1,1})rbox(x+sgn*7*Math.cos(yaw),y-1.2,z-sgn*7*Math.sin(yaw),1.8,1.8,4.4,yaw,0x334155,4);}
     void heliModel(double x,double z,double yaw,double t){
       double y=1.2+alt;
       rbox(x,y,z,2.6,2.6,11,yaw,0x0F766E,4);
       rbox(x+Math.sin(yaw)*5.2,y+0.3,z+Math.cos(yaw)*5.2,2.2,1.9,2.4,yaw,0x16202E,4);
       rbox(x-Math.sin(yaw)*8,y+0.7,z-Math.cos(yaw)*8,0.5,1.4,6,yaw,0x0F766E,4);
       double rot=t*28;
-      rbox(x,y+2.1,z,13,0.09,0.55,rot,0x1F2937,0);rbox(x,y+2.1,z,13,0.09,0.55,rot+Math.PI/2,0x374151,0);
-      if(alt>2)disc(x,0.06,z,7,0x33402F,0);}
+      rbox(x,y+2.1,z,13,0.09,0.55,rot,0x1F2937,0);rbox(x,y+2.1,z,13,0.09,0.55,rot+Math.PI/2,0x374151,0);}
     void bikeModel(double x,double z,double yaw){
       rbox(x,0.55,z,0.28,0.5,1.9,yaw,0xDC2626,4);
       for(double sgn:new double[]{-0.8,0.8})
@@ -2049,10 +2474,12 @@ public class MainActivity extends Activity {
     void buildInterior(double t){
       double x0=inX,z0=inZ;double W2=interiorType.contains("Mall")?34:22,D2=interiorType.contains("Mall")?26:17;
       int wallC=interiorType.contains("Hospital")?0xEFF6FF:interiorType.contains("Mall")?0xFDF2F8:0xF5EFE6;
-      flatQuad(x0-W2,z0-D2,x0+W2,z0+D2,0,0xB08968,4); // polished floor reflections
+      curTex=interiorType.contains("Mall")||interiorType.contains("Hospital")?T_MARBLE:T_FLOOR;
+      curRough=0.32f;flatQuad(x0-W2,z0-D2,x0+W2,z0+D2,0,0xE8DCC8,4);curTex=-1;curRough=0.88f;
       flatQuad(x0-W2,z0-D2,x0+W2,z0+D2,4.4,0xE5E7EB,0); // ceiling
+      curTex=T_PLASTER;
       box(x0,0,z0-D2,W2*2,4.4,0.4,wallC,1);box(x0,0,z0+D2,W2*2,4.4,0.4,wallC,1);
-      box(x0-W2,0,z0,0.4,4.4,D2*2,wallC,1);box(x0+W2,0,z0,0.4,4.4,D2*2,wallC,1);
+      box(x0-W2,0,z0,0.4,4.4,D2*2,wallC,1);box(x0+W2,0,z0,0.4,4.4,D2*2,wallC,1);curTex=-1;
       // windows + door + name plate glow
       for(int i=-2;i<=2;i++)box(x0+i*8,1.5,z0-D2+0.25,4.6,2.0,0.15,0xBAE6FD,4);
       box(x0,0,z0+D2-0.25,2.0,WorldData.DOOR_M,0.2,0x5B4636,0);
@@ -2129,10 +2556,10 @@ public class MainActivity extends Activity {
     }
     void landmark(WorldData.Region r,double t){
       String n=r.name;
-      if(n.contains("Fuji")){cone(r.x-500,0,r.z-650,780,560,0x5B7FA6,18,0);
+      if(n.contains("Fuji")){cone(r.x-500,0,r.z-650,780,560,0x5B7FA6,18,10);
         cone(r.x-500,400,r.z-650,225,165,0xFFFFFF,18,0);
-        cone(r.x-1150,0,r.z-520,430,190,0x46647F,12,0); // foothill ridges
-        cone(r.x+180,0,r.z-760,520,230,0x3E5C76,12,0);
+        cone(r.x-1150,0,r.z-520,430,190,0x46647F,12,10); // foothill ridges
+        cone(r.x+180,0,r.z-760,520,230,0x3E5C76,12,10);
         cone(r.x-1150,128,r.z-520,150,66,0xE8EEF2,12,0);
         disc(r.x+350,0.18,r.z-350,300,0x2E7FB8,2); // lake
         disc(r.x+350,0.2,r.z-350,318,0xE8F4F8,8);} // shoreline foam glow
@@ -2210,12 +2637,15 @@ public class MainActivity extends Activity {
           box(x,0,z,0.35,12,0.35,0x4D9F4D,3);cone(x,11,z,2.2,4,0x65B765,7,3);}}
     }
     void pagoda(double x,double z,int tiers,int col){
-      double w=34,y=0;for(int i=0;i<tiers;i++){box(x,y,z,w,13,w,0xE7D8C9,1);
-        cone(x,y+13,z,w*0.78,6,col,4,0);y+=18;w*=0.82;}
-      box(x,y,z,0.5,12,0.5,0xF59E0B,5);}
-    void torii(double x,double z){box(x-4.5,0,z,0.9,9,0.9,0xDC2626,0);
-      box(x+4.5,0,z,0.9,9,0.9,0xDC2626,0);box(x,8.6,z,13,1.1,1.2,0xDC2626,0);
-      box(x,6.4,z,10.5,0.8,0.9,0xB91C1C,0);}
+      double w=34,y=0;for(int i=0;i<tiers;i++){
+        curTex=T_PLASTER;box(x,y,z,w,13,w,0xE7D8C9,1);curTex=-1;
+        curTex=T_ROOF;prismRoof(x,y+13,z,w*1.45,6,w*1.45,col,i%2==0);curTex=-1;
+        y+=18;w*=0.82;}
+      cyl(x,y,z,0.28,12,0xF59E0B,8,5);sphere(x,y+12.4,z,0.9,0xF59E0B,8,5);}
+    void torii(double x,double z){cyl(x-4.5,0,z,0.5,9,0xC22E2E,12,0);
+      cyl(x+4.5,0,z,0.5,9,0xC22E2E,12,0);box(x,8.6,z,13.6,1.15,1.3,0xC22E2E,0);
+      box(x,9.75,z,14.4,0.5,1.7,0x8A1F1F,0);box(x,6.4,z,10.5,0.8,0.9,0xA82626,0);
+      box(x,6.4,z,0.7,2.2,0.7,0xC22E2E,0);}
     void waterfall(double x,double z,double t){
       box(x,0,z,26,120,3,0xBFE9FF,2);
       for(int i=0;i<12;i++){double y=112-((t*38+i*19)%112);

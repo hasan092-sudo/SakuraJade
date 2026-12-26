@@ -6,7 +6,7 @@ export PATH=$JAVA_HOME/bin:$PATH
 SDK=$HOME/workspace/toolchain/android-sdk
 BT=$SDK/build-tools/34.0.0
 AJAR=$SDK/platforms/android-34/android.jar
-VER=1.1.0; CODE=2
+VER=2.0.0; CODE=3
 rm -rf build && mkdir -p build/classes build/dex build/test-classes
 echo "== unit tests =="
 javac -encoding UTF-8 -d build/test-classes src/com/shahriar/sakurajade/WorldData.java src/com/shahriar/sakurajade/GameLogic.java tests/TestMain.java
