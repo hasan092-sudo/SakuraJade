@@ -164,10 +164,12 @@ public final class GameLogic {
     return h+"p "+w+"x"+h;}
   // ===== Asset packs =====
   public static final class Pack{public final String id,file,label;public final long bytes;public final String sha256;
-    Pack(String i,String f,String l,long b,String h){id=i;file=f;label=l;bytes=b;sha256=h;}}
+    public final String[] parts;
+    Pack(String i,String f,String l,long b,String h){id=i;file=f;label=l;bytes=b;sha256=h;parts=new String[]{f};}
+    Pack(String i,String f,String l,long b,String h,String[] p){id=i;file=f;label=l;bytes=b;sha256=h;parts=p;}}
   public static final Pack[] PACKS={
     new Pack("tex","sakura-assets-tex.zip","Textures 4K + Sky HDR",697413912L,"fd572ddbec84a65a904aac50743b96277164855618f2448cea3eb0b45dd1d21a"),
-    new Pack("models","sakura-assets-models.zip","Models (trees/props/furniture)",1081027373L,"7b38b2ac68986d3b067d0863f4c16d673e1a806fd9dcd42917744d230be1067f"),
+    new Pack("models","sakura-assets-models.zip","Models (trees/props/furniture)",1081027373L,"7b38b2ac68986d3b067d0863f4c16d673e1a806fd9dcd42917744d230be1067f",new String[]{"sakura-assets-models.zip.00","sakura-assets-models.zip.01"}),
     new Pack("audio","sakura-assets-audio.zip","Ambient Audio",17956015L,"752a862ea0cb38e989d73d7e8e69976f13eaac0d50e98893531cce8f5dbe8676")};
   public static String packUrl(String file){
     return "https://github.com/hasan092-sudo/SakuraJade/releases/download/v3.0.0/"+file;}

@@ -193,24 +193,30 @@ public class MainActivity extends Activity {
     new Thread(()->{try{
       java.io.File dir=packDir();java.io.File part=new java.io.File(dir,pk.file+".part");
       java.io.File zip=new java.io.File(dir,pk.file);
+      // multi-part packs: parts are binary chunks of the zip, concatenated;
+      // resume works across parts via byte offset into the joined stream.
       long have=part.exists()?part.length():0;
-      HttpURLConnection c=(HttpURLConnection)new URL(GameLogic.packUrl(pk.file)).openConnection();
-      c.setConnectTimeout(15000);c.setReadTimeout(60000);
-      String range=GameLogic.rangeHeader(have);if(range!=null)c.setRequestProperty("Range",range);
-      c.connect();int code=c.getResponseCode();
-      if(code!=200&&code!=206)throw new IOException("HTTP "+code);
-      boolean append=(code==206&&have>0);
-      long total=append?have+c.getContentLengthLong():c.getContentLengthLong();
-      if(pk.bytes>0)total=pk.bytes;
-      java.io.InputStream in=c.getInputStream();
-      java.io.FileOutputStream out=new java.io.FileOutputStream(part,append);
-      byte[] buf=new byte[1<<16];long done=append?have:0;int n;long lastUi=0;
-      while((n=in.read(buf))>0){out.write(buf,0,n);done+=n;
-        packPct=GameLogic.downloadPct(done,total);
-        if(System.currentTimeMillis()-lastUi>600){lastUi=System.currentTimeMillis();
-          packStatus.put(pk.id,"Downloading "+packPct+"% ("+GameLogic.sizeLabel(done)+")");
-          if(overlay!=null)overlay.postInvalidate();}}
-      out.close();in.close();
+      long total=pk.bytes;long done=have;long lastUi=0;
+      java.io.FileOutputStream out=new java.io.FileOutputStream(part,have>0);
+      long skip=have;
+      for(String partFile:pk.parts){
+        HttpURLConnection c=(HttpURLConnection)new URL(GameLogic.packUrl(partFile)).openConnection();
+        c.setConnectTimeout(15000);c.setReadTimeout(60000);
+        c.connect();int code=c.getResponseCode();
+        if(code!=200&&code!=206)throw new IOException("HTTP "+code+" "+partFile);
+        long partLen=c.getContentLengthLong();
+        if(skip>=partLen&&partLen>0){skip-=partLen;c.disconnect();continue;}
+        java.io.InputStream in=c.getInputStream();
+        long toSkip=skip;skip=0;
+        while(toSkip>0){long sk=in.skip(toSkip);if(sk<=0)break;toSkip-=sk;}
+        byte[] buf=new byte[1<<16];int n;
+        while((n=in.read(buf))>0){out.write(buf,0,n);done+=n;
+          packPct=GameLogic.downloadPct(done,total);
+          if(System.currentTimeMillis()-lastUi>600){lastUi=System.currentTimeMillis();
+            packStatus.put(pk.id,"Downloading "+packPct+"% ("+GameLogic.sizeLabel(done)+")");
+            if(overlay!=null)overlay.postInvalidate();}}
+        in.close();c.disconnect();}
+      out.close();
       // SHA-256 verify (when manifest hash known)
       if(pk.sha256!=null&&pk.sha256.length()==64){
         String h=sha256(part);
