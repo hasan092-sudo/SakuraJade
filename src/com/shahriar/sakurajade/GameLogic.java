@@ -19,6 +19,14 @@ public final class GameLogic {
     v-=v*Math.abs(v)*0.00012*dt;
     return Math.max(-12,Math.min(top,v));}
   public static double walkSpeed(boolean run){return run?5.2:1.6;} // real m/s
+  /** Water movement real m/s: wading slows with depth, swimming strokes, diving. */
+  public static double waterSpeed(double depth,boolean run,boolean diving){
+    if(depth<=0.12)return walkSpeed(run);
+    if(depth<1.1)return walkSpeed(run)*(1.0-depth*0.42); // knee/waist wading drag
+    if(diving)return run?2.4:1.7;
+    return run?2.3:1.45;} // freestyle stroke / fast stroke
+  public static double breathAfter(double breath,double dt,boolean diving){
+    return diving?Math.max(0,breath-dt*(100.0/45.0)):Math.min(100,breath+dt*34);}
   public static int levelForXp(int xp){int l=1;while(xp>=l*l*500)l++;return l;}
   public static double completionPct(Set<Integer> done,int mode){
     int total=0,d=0;for(WorldData.Mission m:WorldData.missions())if(m.mode==mode){total++;if(done.contains(m.id))d++;}

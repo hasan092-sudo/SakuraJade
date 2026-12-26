@@ -24,6 +24,19 @@ every object, building and speed is real-size.
 - Two playable leads (Ren/Mio) with switching, partner follow/call/text, hold hands,
   relationship levels; six-star wanted + police chase/search perimeter, robberies,
   car theft/fencing, karma; weapon wheel, cover, slow-mo, trunk storage.
+- Water everywhere: sea, rivers (current), lakes, ponds, pools, harbour — wading
+  slowdown by depth, swimming strokes, diving with breath meter, underwater fog/light
+  rays/caustics, fish schools, seaweed/coral, sunken wreck + treasure, climb out onto
+  banks/docks/boats/jet ski, wet clothes dripping, waves/currents/typhoon surf,
+  rain ripples, fresnel reflections. Both leads swim.
+- Detail Audit screen (Settings/Phone): self-audited checklist vs GTA VI + Forza
+  Horizon 6 + MSFS 2024 — selfie camera, skydiving+parachute, Ferris wheel ride,
+  construction cranes/workers, beach bars, house deck/grill/fish tank/sliding doors,
+  elevator/lobby/reception, multi-level supercar garage, panther/crocodile/dolphins/
+  turtle encounters, fishing mini-game, close-up faces/hair/clothing.
+- Image quality settings: AI-upscale-style render scale (50–125%), frame pacing
+  30/60/120, sharpening, HDR-like colour, ray-traced-look reflections — honest
+  labels, no fake DLSS/RT/HDR branding.
 - Animals (cat, dog, deer, Chengdu pandas, bird flocks) + 172-species log; day–night,
   seasons, rain/snow/fog/typhoon, falling petals, wind sway, flags, waterfalls.
 - In-game phone: map, missions, story, garage, jobs, airport taxi, banking, social,
@@ -46,6 +59,13 @@ every object, building and speed is real-size.
 ## Controls
 Left joystick walk/steer • drag right side to look • pedals + steer while driving/flying •
 Interact near doors/cafe/post/garage/station/harbour/airport • Phone button for everything else.
+
+## Changelog
+- v1.1.0: HUD diagram-zone redesign (no overlap/clipping), premium title/logo,
+  rendering upgrade (sky/sun god rays, facades, road paint, detailed cars/trees),
+  full water system (swim/dive/underwater/climb-out/jet ski), Detail Audit screen
+  + selfie/skydive/Ferris/construction/fishing/encounters, image-quality settings.
+- v1.0.0: first release (deleted, sole Latest policy).
 
 ## Honest limits
 Procedural OpenGL ES graphics on a phone — not console/PC AAA (GTA VI / Forza Horizon 6 /

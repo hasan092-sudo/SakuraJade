@@ -36,6 +36,13 @@ public class TestMain{
     double[] ns=GameLogic.parseNetLine(GameLogic.netLine("Ren",1,1234.5,678.9,1.2,0,3));
     ok(ns!=null&&ns[0]==1&&Math.abs(ns[1]-1234.5)<0.01,"net state roundtrip");
     ok(GameLogic.parseNetLine("garbage")==null,"net parse reject");
+    ok(GameLogic.waterSpeed(0,false,false)==1.6,"dry walk");
+    ok(GameLogic.waterSpeed(0.5,false,false)<1.6&&GameLogic.waterSpeed(0.5,false,false)>0.8,"wading slows");
+    ok(GameLogic.waterSpeed(1.0,true,false)<GameLogic.waterSpeed(0.3,true,false),"deeper wade slower");
+    ok(GameLogic.waterSpeed(3,false,false)>1.2&&GameLogic.waterSpeed(3,true,false)>2.0,"swim stroke speeds");
+    ok(GameLogic.waterSpeed(5,false,true)>1.4,"dive speed");
+    ok(GameLogic.breathAfter(100,45,true)==0,"45s breath");
+    ok(GameLogic.breathAfter(10,10,false)==100,"breath refill capped");
     System.out.println("ALL TESTS PASSED: "+checks+" checks, "+ms.size()+" missions ("+jp+" JP + "+cn+" CN), "
       +WorldData.chapters(0).size()+"+"+WorldData.chapters(1).size()+" chapters");
   }
