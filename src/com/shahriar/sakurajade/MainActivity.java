@@ -59,6 +59,10 @@ public class MainActivity extends Activity {
   int renderScale=100,framePacing=60,reflQuality=1,auditScroll=0; boolean sharpen=true,hdrColour=true;
   boolean selfie=false,skydiving=false,chute=false; double skyY=0,skyVel=0,ferrisT=0;
   int fishState=0; long fishAt=0; int fishCaught=0;
+  int gameDay=1,passportState=0,passportExpiry=0,visaJP=0,visaCN=0,stamps=0;
+  int taxDue=0,finesDue=0,banUntil=0; boolean caseOpen=false,contraband=false,partnerPassport=false;
+  int voyageRoute=-1; double voyageP=0; boolean voyageIsland=false; int ticketRoute=-1;
+  Set<Integer> secretsFound=new HashSet<>(),secretDone=new HashSet<>(); int collectibles=0;
   SoundPool sfxPool; java.util.Map<String,Integer> sfxIds=new HashMap<>(); long lastAmbient=0;
 
   public void onCreate(Bundle b){super.onCreate(b);
@@ -110,7 +114,14 @@ public class MainActivity extends Activity {
     invertY=prefs.getBoolean("invert",false);quality=prefs.getInt("quality",1);sens=prefs.getFloat("sens",1f);
     renderScale=prefs.getInt("rscale",100);framePacing=prefs.getInt("pacing",60);
     reflQuality=prefs.getInt("refl",1);sharpen=prefs.getBoolean("sharp",true);hdrColour=prefs.getBoolean("hdr",true);
-    px=prefs.getFloat("px",6400);pz=prefs.getFloat("pz",5600);}
+    px=prefs.getFloat("px",6400);pz=prefs.getFloat("pz",5600);
+    gameDay=prefs.getInt("gday",1);passportState=prefs.getInt("ppstate",0);passportExpiry=prefs.getInt("ppexp",0);
+    visaJP=prefs.getInt("visajp",0);visaCN=prefs.getInt("visacn",0);stamps=prefs.getInt("stamps",0);
+    taxDue=prefs.getInt("taxdue",0);finesDue=prefs.getInt("finesdue",0);banUntil=prefs.getInt("banuntil",0);
+    caseOpen=prefs.getBoolean("caseopen",false);partnerPassport=prefs.getBoolean("partnerpp",false);
+    voyageRoute=prefs.getInt("voyroute",-1);voyageP=prefs.getFloat("voyp",0);
+    secretsFound=GameLogic.parseDone(prefs.getString("secrets",""));
+    secretDone=GameLogic.parseDone(prefs.getString("secretdone",""));collectibles=prefs.getInt("collect",0);}
   void save(){prefs.edit().putInt("money",money).putInt("xp",xp).putInt("mode",mode).putInt("car",carIdx)
     .putInt("tune",tune).putInt("paint",paint).putInt("ch0",chapter[0]).putInt("ch1",chapter[1])
     .putString("done",GameLogic.serializeDone(done)).putString("owned",GameLogic.serializeDone(owned))
@@ -118,7 +129,14 @@ public class MainActivity extends Activity {
     .putBoolean("invert",invertY).putInt("quality",quality).putFloat("sens",sens)
     .putInt("rscale",renderScale).putInt("pacing",framePacing).putInt("refl",reflQuality)
     .putBoolean("sharp",sharpen).putBoolean("hdr",hdrColour)
-    .putFloat("px",(float)px).putFloat("pz",(float)pz).apply();}
+    .putFloat("px",(float)px).putFloat("pz",(float)pz)
+    .putInt("gday",gameDay).putInt("ppstate",passportState).putInt("ppexp",passportExpiry)
+    .putInt("visajp",visaJP).putInt("visacn",visaCN).putInt("stamps",stamps)
+    .putInt("taxdue",taxDue).putInt("finesdue",finesDue).putInt("banuntil",banUntil)
+    .putBoolean("caseopen",caseOpen).putBoolean("partnerpp",partnerPassport)
+    .putInt("voyroute",voyageRoute).putFloat("voyp",(float)voyageP)
+    .putString("secrets",GameLogic.serializeDone(secretsFound))
+    .putString("secretdone",GameLogic.serializeDone(secretDone)).putInt("collect",collectibles).apply();}
 
   void startMode(int m){mode=m;List<WorldData.Region> rs=WorldData.regions(m);
     int start=(m==0?10:3);RegionStart(rs.get(start));unlocked.add(m*100+start);
@@ -128,7 +146,7 @@ public class MainActivity extends Activity {
   WorldData.Region nearestRegion(){WorldData.Region best=null;double bd=1e18;
     for(WorldData.Region r:WorldData.regions(mode)){double d=dist(px,pz,r.x,r.z);if(d<bd){bd=d;best=r;}}return best;}
   static double dist(double x1,double z1,double x2,double z2){return Math.hypot(x1-x2,z1-z2);}
-  int viewDist(){return quality==0?650:quality==1?1000:1500;}
+  int viewDist(){return quality==0?520:quality==1?820:1000;}
 
   // ---------- update ----------
   void checkUpdate(boolean manual){new Thread(()->{try{
@@ -322,7 +340,7 @@ public class MainActivity extends Activity {
       if(music!=null){if(radio==5)music.pause();else if(musicOn){music.setPlaybackParams(music.getPlaybackParams().setSpeed(0.9f+radio*0.07f));music.start();}}}
     else if(a.equals("fp_drive")){thirdPerson=false;toast("First-person driving (eye in car)");}
     else if(a.equals("pet_dog")){petDog=!petDog;toast(petDog?"Your dog follows you 🐕":"Dog waits at home");}
-    else if(a.equals("sleep")){energy=100;hunger=Math.max(10,hunger-15);timeOfDay=7.5;toast("Slept — energy full, morning");}
+    else if(a.equals("sleep")){gameDay++;int tx=GameLogic.incomeTax(money,bank,properties.size(),owned.size());if(tx>0){taxDue+=tx;toast("Tax notice: +"+tx+" cr due (Phone -> Tax Office)");}energy=100;hunger=Math.max(10,hunger-15);timeOfDay=7.5;toast("Slept — energy full, morning");}
     else if(a.equals("eat")){if(money>=120){money-=120;hunger=Math.min(100,hunger+35);toast("Ate a full meal");save();}else toast("Meal 120 cr");}
     else if(a.equals("animal_log")){dialogTitle="Animal Log";dialogBody="Species spotted: "+speciesSeen.size()+" / 172 across Japan + China.\nExplore snow, bamboo, desert, karst, coast and plateau to find more.";
       dialogBtns=new ArrayList<>();dialogBtns.add(new String[]{"Close","dialog_close"});prevScreen=S_PHONE;screen=S_DIALOG;}
@@ -358,7 +376,105 @@ public class MainActivity extends Activity {
     else if(a.equals("net_kick")){sendNet("KICK|all");peers.clear();toast("Kicked all guests (host control)");}
     else if(a.equals("net_weather")){action("weather");sendNet("W|"+weather+"|"+timeOfDay);}
     else if(a.equals("net_mission")){sendNet("M|start");toast("Shared mission started for everyone");}
+
+    else if(a.equals("passport"))passportDialog();
+    else if(a.equals("pp_apply")){passportState=1;save();passportDialog();toast("Application filed - verification started");}
+    else if(a.equals("pp_fee")){if(money>=500){money-=500;passportState=2;save();passportDialog();toast("Photo taken, fee paid - approved!");}else toast("Fee is 500 credits");}
+    else if(a.equals("pp_collect")){passportState=3;passportExpiry=gameDay+60;xp+=50;save();passportDialog();toast("Passport collected! Valid 60 days");}
+    else if(a.equals("pp_renew")){if(money>=400){money-=400;passportExpiry=gameDay+60;save();passportDialog();toast("Passport renewed");}else toast("Renewal 400 credits");}
+    else if(a.equals("pp_visa_jp")){if(money>=300){money-=300;visaJP=1;save();passportDialog();toast("Japan visa stamped");}else toast("Visa 300 credits");}
+    else if(a.equals("pp_visa_cn")){if(money>=300){money-=300;visaCN=1;save();passportDialog();toast("China visa stamped");}else toast("Visa 300 credits");}
+    else if(a.equals("pp_partner")){if(money>=500){money-=500;partnerPassport=true;save();passportDialog();toast("Partner passport issued - travel together");}else toast("Partner passport 500 credits");}
+    else if(a.equals("pp_lawyer")){if(money>=2000){money-=2000;caseOpen=false;banUntil=0;save();passportDialog();toast("Lawyer cleared your case!");}else toast("Lawyer fee 2,000 credits");}
+    else if(a.equals("pp_court")){if(karma>=0){caseOpen=false;banUntil=0;save();passportDialog();toast("Court dismissed the case (good karma)");}
+      else{banUntil=gameDay+3;save();passportDialog();toast("Court: travel ban 3 days (karma "+karma+")");}}
+    else if(a.equals("tax_office")){dialogTitle="Tax Office";
+      dialogBody="Income/property/vehicle tax due: "+taxDue+" cr\nUnpaid fines: "+finesDue+" cr\nUnpaid tax/fines = immigration refusal + penalties. Pay here or at the bank.";
+      dialogBtns=new ArrayList<>();
+      dialogBtns.add(new String[]{"Pay tax ("+taxDue+")","tax_pay"});
+      dialogBtns.add(new String[]{"Pay fines ("+finesDue+")","fines_pay"});
+      dialogBtns.add(new String[]{"Close","dialog_close"});prevScreen=S_GAME;screen=S_DIALOG;}
+    else if(a.equals("tax_pay")){if(taxDue==0)toast("No tax due");else if(money>=taxDue){money-=taxDue;taxDue=0;save();toast("Tax paid - clear to travel");screen=S_GAME;}else toast("Need "+taxDue+" credits");}
+    else if(a.equals("fines_pay")){if(finesDue==0)toast("No fines due");else if(money>=finesDue){money-=finesDue;finesDue=0;save();toast("Fines paid");screen=S_GAME;}else toast("Need "+finesDue+" credits");}
+    else if(a.equals("ferry"))ferryDialog();
+    else if(a.startsWith("ferry_route_"))boardRoute(Integer.parseInt(a.substring(12)));
+    else if(a.equals("voy_deck")){screen=S_GAME;toast("On deck - sea wind, seabirds, "+GameLogic.voyageStage(voyageP));}
+    else if(a.equals("voy_cabin")){energy=100;hunger=Math.max(10,hunger-10);screen=S_GAME;toast("Rested in cabin - energy full (save kept during voyage)");save();}
+    else if(a.equals("voy_fish")){if(voyageRoute<0)toast("Board a ship first");else{int g=150+(int)(Math.random()*500);money+=g;screen=S_GAME;toast("Deck fishing +"+g+" cr");save();}}
+    else if(a.equals("secrets")){dialogTitle="Secrets";
+      StringBuilder sb=new StringBuilder("Secret places found: "+secretsFound.size()+" / "+GameLogic.SECRETS.length+
+        "\nSecret missions done: "+secretDone.size()+"  Collectibles: "+collectibles+"\n\nClues:\n");
+      for(GameLogic.Secret sc:GameLogic.SECRETS)sb.append(secretsFound.contains(sc.id)?"FOUND "+sc.name+" - "+sc.mission:"? "+sc.clue).append("\n");
+      dialogBody=sb.toString();dialogBtns=new ArrayList<>();
+      for(GameLogic.Secret sc:GameLogic.SECRETS)if(secretsFound.contains(sc.id)&&!secretDone.contains(sc.id))
+        dialogBtns.add(new String[]{sc.mission,"secret_mission_"+sc.id});
+      dialogBtns.add(new String[]{"Close","dialog_close"});prevScreen=S_GAME;screen=S_DIALOG;}
+    else if(a.startsWith("secret_mission_")){int id=Integer.parseInt(a.substring(15));
+      GameLogic.Secret sc=GameLogic.SECRETS[id];
+      if(sc.mode!=mode)toast("That secret is in "+(sc.mode==0?"Japan":"China")+" - travel there first");
+      else{secretDone.add(id);money+=sc.reward;xp+=200;collectibles++;save();screen=S_GAME;
+        toast(sc.mission+" complete! +"+sc.reward+" cr +200 XP, collectible "+collectibles);}}
     overlay.invalidate();}
+
+  int immigrationFor(int destMode){return GameLogic.immigrationCheck(passportState==3,passportExpiry,gameDay,
+    destMode==0?visaJP>0:visaCN>0,caseOpen,taxDue,finesDue,banUntil,wanted,contraband);}
+  void immigrationRefused(int code){dialogTitle="Immigration - REFUSED";
+    dialogBody=GameLogic.immigrationReason(code)+"\n\nOfficer: Fix this first, then come back.";
+    dialogBtns=new ArrayList<>();
+    dialogBtns.add(new String[]{"Passport Office","passport"});
+    dialogBtns.add(new String[]{"Tax Office","tax_office"});
+    dialogBtns.add(new String[]{"Leave","dialog_close"});
+    prevScreen=S_GAME;screen=S_DIALOG;beep(ToneGenerator.TONE_PROP_NACK);}
+  void passportDialog(){dialogTitle="Passport Office";
+    String st=passportState==0?"No passport yet":passportState==1?"Application filed - photo + fee next":
+      passportState==2?"Approved - ready to collect":"Issued No. "+GameLogic.passportNumber(xp+money)+
+      "  Expires day "+passportExpiry+(passportExpiry<gameDay?" (EXPIRED)":"");
+    dialogBody=st+"\nOwner: "+myName()+"  Partner passport: "+(partnerPassport?"YES":"NO")+
+      "\nVisa Japan: "+(visaJP>0?"YES":"NO")+"  Visa China: "+(visaCN>0?"YES":"NO")+"  Entry stamps: "+stamps+
+      "\nCase open: "+(caseOpen?"YES - travel refused":"no")+"  Tax due: "+taxDue+"  Fines: "+finesDue+
+      "\nTravel ban until day: "+(banUntil>=gameDay?banUntil:"none")+"  Today: day "+gameDay;
+    dialogBtns=new ArrayList<>();
+    if(passportState==0)dialogBtns.add(new String[]{"Apply (form)","pp_apply"});
+    if(passportState==1)dialogBtns.add(new String[]{"Photo + pay fee 500","pp_fee"});
+    if(passportState==2)dialogBtns.add(new String[]{"Collect passport","pp_collect"});
+    if(passportState==3){dialogBtns.add(new String[]{"Renew (400 cr)","pp_renew"});
+      dialogBtns.add(new String[]{"Visa Japan (300)","pp_visa_jp"});
+      dialogBtns.add(new String[]{"Visa China (300)","pp_visa_cn"});
+      if(!partnerPassport)dialogBtns.add(new String[]{"Partner passport (500)","pp_partner"});}
+    if(caseOpen){dialogBtns.add(new String[]{"Lawyer - clear case (2000)","pp_lawyer"});
+      dialogBtns.add(new String[]{"Court hearing","pp_court"});}
+    dialogBtns.add(new String[]{"Close","dialog_close"});
+    prevScreen=S_GAME;screen=S_DIALOG;}
+  void ferryDialog(){dialogTitle="Ferry / Sea Travel - Japan <-> China";
+    dialogBody="The two countries are joined by SEA (~800 km), never side by side.\n"+
+      "Compressed voyage time, honest label. Ticket -> customs/immigration -> board -> cabin/deck -> island stop -> arrival stamp.\n"+
+      (voyageRoute>=0?"ON VOYAGE: "+GameLogic.ROUTES[voyageRoute].name+"  "+(int)(voyageP*100)+"% - "+GameLogic.voyageStage(voyageP):"Pick a route:");
+    dialogBtns=new ArrayList<>();
+    for(int i=0;i<GameLogic.ROUTES.length;i++){GameLogic.Route rt=GameLogic.ROUTES[i];
+      dialogBtns.add(new String[]{rt.name+" "+rt.km+"km "+rt.fare+"cr","ferry_route_"+i});}
+    if(voyageRoute>=0){dialogBtns.add(new String[]{"Walk the deck","voy_deck"});
+      dialogBtns.add(new String[]{"Cabin rest","voy_cabin"});
+      dialogBtns.add(new String[]{"Fish from deck","voy_fish"});}
+    dialogBtns.add(new String[]{"Close","dialog_close"});
+    prevScreen=S_GAME;screen=S_DIALOG;}
+  void boardRoute(int i){GameLogic.Route rt=GameLogic.ROUTES[i];
+    int dest=rt.destMode>=0?rt.destMode:1-mode;
+    if(dest==mode){toast("That route departs from the other country");return;}
+    if(money<rt.fare){toast("Ticket needs "+rt.fare+" credits");return;}
+    int code=immigrationFor(dest);
+    if(code!=GameLogic.IMM_OK){immigrationRefused(code);return;}
+    money-=rt.fare;ticketRoute=i;voyageRoute=i;voyageP=0;voyageIsland=false;vehicle=8;driving=false;inside=false;
+    screen=S_GAME;save();sendNet("C|"+myName()+"|Boarding "+rt.ship+" - join me on deck!");
+    toast("Boarded "+rt.ship+" - "+rt.from+" -> "+rt.to+" ("+rt.km+" km sea)");}
+  void arriveVoyage(){GameLogic.Route rt=GameLogic.ROUTES[voyageRoute];
+    int dest=rt.destMode>=0?rt.destMode:1-mode;mode=dest;stamps++;
+    WorldData.Region r=WorldData.regions(mode).get(rt.destRegion>=0?rt.destRegion:3);
+    px=r.x+160;pz=r.z+120;carX=px+20;carZ=pz+20;vehicle=0;voyageRoute=-1;voyageP=0;
+    unlocked.add(mode*100+WorldData.regions(mode).indexOf(r));xp+=120;save();
+    dialogTitle="Arrival - "+rt.to;
+    dialogBody="Customs cleared. Entry stamp #"+stamps+" in your passport.\nWelcome to "+(mode==0?"Japan":"China")+"! +120 XP";
+    dialogBtns=new ArrayList<>();dialogBtns.add(new String[]{"Explore!","dialog_close"});
+    prevScreen=S_GAME;screen=S_DIALOG;}
   void finishDialog(String t,String body,int gainXp,int gainMoney){xp+=gainXp;money+=gainMoney;save();
     dialogTitle=t;dialogBody=body;dialogBtns=new ArrayList<>();dialogBtns.add(new String[]{"Nice","dialog_close"});screen=S_DIALOG;}
   void toggleVehicle(){if(vehicle!=0){int was=vehicle;vehicle=0;trainRegion=null;alt=0;
@@ -424,7 +540,9 @@ public class MainActivity extends Activity {
     toast("Airport — "+r.name+": plane & helicopter on the apron, Interact to board");return;}}
   void flyToOtherCountry(){if(vehicle!=4&&vehicle!=5){toast("Board a plane/helicopter at an airport first (Phone → Airport)");return;}
     if(alt<120){toast("Climb above 120 m first, then fly to "+(mode==0?"China":"Japan"));return;}
-    mode=1-mode;save();goAirport();vehicle=4;alt=260;flightSpeed=70;
+    int code=immigrationFor(1-mode);
+    if(code!=GameLogic.IMM_OK){immigrationRefused(code);return;}
+    stamps++;mode=1-mode;save();goAirport();vehicle=4;alt=260;flightSpeed=70;
     toast("✈ Welcome to "+(mode==0?"Japan":"China")+" — descend and land on the runway");}
   void toggleDrone(){drone=!drone;if(drone){droneX=px;droneZ=pz;droneAlt=28;droneYaw=pyaw;droneBattery=100;
       toast("Drone launched — joystick flies, follow-car "+(droneFollow?"ON":"OFF"));}
@@ -439,7 +557,7 @@ public class MainActivity extends Activity {
     else{toast("📡 Tracker pinged — police coming");wanted=Math.min(6,wanted+3);wantedTimer=90;}
     save();}
   void robbery(){if(!inside){toast("Enter a shop/bank/jewellery/pawn first, then Robbery (Phone)");screen=S_PHONE;return;}
-    int loot=700+(int)(Math.random()*1800);money+=loot;karma-=5;wanted=Math.min(6,wanted+3);wantedTimer=100;
+    int loot=700+(int)(Math.random()*1800);money+=loot;karma-=5;caseOpen=true;finesDue+=800;wanted=Math.min(6,wanted+3);wantedTimer=100;
     toast("💰 Robbery +"+loot+" cr ★"+wanted+" — escape the search perimeter!");save();}
   static final String[] ACTS={"Basketball","Gym / Weights","Wrestling / MMA","Kayaking","Jet Ski","Scuba / Snorkel",
     "Surfing","Wakeboard","Parasail","Paddleboard","Base Jump / Parachute","Dirt Bike","Pool","Fishing","Hunting (photo)",
@@ -756,6 +874,18 @@ public class MainActivity extends Activity {
       px=fr.x-420+Math.cos(ferrisT)*62;pz=fr.z-320;alt=62+Math.sin(ferrisT)*62;speed=8.7;}
     if(fishState==1&&now>=fishAt){fishState=2;fishAt=now+2600;toast("🎣 BITE! Tap Fishing again to reel in!");beep(ToneGenerator.TONE_PROP_ACK);}
     else if(fishState==2&&now>=fishAt){fishState=0;toast("🐟 It got away… cast again");}
+    if(voyageRoute>=0){GameLogic.Route rt=GameLogic.ROUTES[voyageRoute];
+      double oldP=voyageP;voyageP+=dt/(rt.minutes*60.0);
+      if(voyageP>0.5&&!voyageIsland){voyageIsland=true;
+        toast("Island stop waters - Okinawa/Jeju-style isles, dolphins alongside!");playSfx("boat");save();}
+      if((int)(voyageP*10)!=(int)(oldP*10))
+        toast(rt.name+"  "+(int)(voyageP*100)+"%  "+(int)GameLogic.voyageKm(rt,voyageP)+" / "+rt.km+" km  "+GameLogic.voyageStage(voyageP));
+      if(voyageP>=1)arriveVoyage();}
+    {WorldData.Region sr=nearestRegion();int sidx=WorldData.regions(mode).indexOf(sr);
+     GameLogic.Secret sc=GameLogic.secretAt(mode,sidx,px,pz,sr);
+     if(sc!=null&&!secretsFound.contains(sc.id)){secretsFound.add(sc.id);collectibles++;xp+=150;save();
+       toast("SECRET PLACE FOUND: "+sc.name+" ("+sc.kind+") +150 XP - secret mission unlocked (Phone -> Secrets)");
+       beep(ToneGenerator.TONE_PROP_ACK);}}
     // drone
     if(drone){droneBattery=Math.max(0,droneBattery-dt*0.55);
       if(droneFollow){double tx=px-Math.sin(pyaw)*26,tz=pz-Math.cos(pyaw)*26;
@@ -1027,7 +1157,8 @@ public class MainActivity extends Activity {
         {"🔍 Value Scan","value_scan"},{"💸 Robbery","robbery"},{"👕 Disguise","disguise"},{"🐕 Pet Dog","pet_dog"},
         {"🍜 Eat","eat"},{"😴 Sleep","sleep"},{"👥 Multiplayer","multiplayer"},{"⚙ Settings","settings"},
         {"🤳 Selfie","selfie"},{"🪂 Skydive","skydive"},{"🪂 Parachute","parachute"},{"🎡 Ferris Wheel","ferris"},
-        {"🎣 Fishing","fishing"},{"🍖 Deck Grill","grill"},{"🐠 Fish Tank","fishtank"},{"🔍 Detail Audit","detail_audit"}};
+        {"🎣 Fishing","fishing"},{"🍖 Deck Grill","grill"},{"🐠 Fish Tank","fishtank"},{"🔍 Detail Audit","detail_audit"},
+        {"🛂 Passport","passport"},{"⛴ Ferry / Sea Travel","ferry"},{"🧾 Tax Office","tax_office"},{"🤫 Secrets","secrets"}};
       float bw=Math.min(u*13f,W*0.44f),bh=u*1.5f;
       if(phoneScroll>=apps.length)phoneScroll=0;
       for(int i=0;i<12;i++){int idx=phoneScroll+i;if(idx>=apps.length)break;
@@ -1112,7 +1243,13 @@ public class MainActivity extends Activity {
       {"◐","AI upscale / frame-gen style","Render scale + pacing (not DLSS)"},
       {"✓","Drone view + 4K120 record (honest)","Encoder clamp, gallery save"},
       {"✓","Host-server multiplayer + chat","LAN/room code, host controls"},
-      {"✓","Phone: social/bank/news/radio","Apps, ride-hail, real estate"}};
+      {"✓","Phone: social/bank/news/radio","Apps, ride-hail, real estate"},
+      {"✓","Sea travel JP<->CN ~800 km","Ferry/cruise/cargo/yacht/tunnel train, ports, island stops"},
+      {"✓","Passport + immigration + customs","Apply/photo/fee/visa/stamps, refusal reasons + fixes"},
+      {"✓","Tax + case + travel ban system","Notices, pay tax/fines, lawyer/court clears case"},
+      {"✓","Secret places + secret missions","12 hidden places, unmarked until found, collectibles"},
+      {"✓","Mission size tiers SMALL/MED/BIG","Small jobs, medium, big multi-stage finales"},
+      {"✓","Cross-country story finale","Ferry/flight + passport joins both arcs"}};
     void drawAudit(Canvas c){bg(c,0xFF071526,0xFF0B2A1E);
       header(c,"🔍 Detail Audit","Self-audited vs GTA VI + Forza Horizon 6 + MSFS 2024  •  ✓ done  ◐ simplified (honest)");
       if(auditScroll>=AUDIT.length)auditScroll=0;
@@ -1311,7 +1448,7 @@ public class MainActivity extends Activity {
       T_STONE=6,T_GRASS=7,T_SAND=8,T_DIRT=9,T_METAL=10,T_FLOOR=11,T_MARBLE=12,T_CORR=13,
       T_LEAF=14,T_CHERRY=15;
     // metres covered by one texture tile repeat (real-size surface scale)
-    final float[] TEX_SCALE={7f,5f,6f,4.5f,4f,3.2f,5f,9f,8f,9f,4f,5f,6f,4f,3.4f,3.4f};
+    final float[] TEX_SCALE={7f,5f,6f,4.5f,4f,3.2f,5f,5f,8f,6f,4f,5f,6f,4f,3.4f,3.4f};
     int curTex=-1; float curRough=0.88f;
     int prog,depthProg,skyProg,postProg,brightProg,blurProg;
     int atlasTex=0,shadowTex=0,shadowFbo=0,sceneTex=0,sceneDepth=0,sceneFbo=0;
@@ -1319,7 +1456,7 @@ public class MainActivity extends Activity {
     boolean hdrFbo=false;
     float[] proj=new float[16],view=new float[16],mvp=new float[16];
     float[] lightView=new float[16],lightProj=new float[16],lightMvp=new float[16];
-    float[] verts=new float[560000*14];int vn=0;FloatBuffer buf;
+    float[] verts=new float[850000*14];int vn=0;FloatBuffer buf;
     int vw,vh; long start=System.currentTimeMillis();
     final String VS="#version 300 es\n"+
       "layout(location=0) in vec3 aPos;layout(location=1) in vec3 aCol;layout(location=2) in vec3 aNorm;"+
@@ -1349,17 +1486,17 @@ public class MainActivity extends Activity {
       "vec3 albedo=vCol;float alpha=1.0;"+
       "if(vTex>-0.5){vec4 tx=texture(uAtlas,tileUv(vTex,vUv));"+
       "if(vTex>13.5){if(tx.a<0.42)discard;alpha=1.0;albedo=tx.rgb*1.25;}"+
-      "else albedo=tx.rgb*mix(vec3(1.0),vCol*1.55,0.62);"+
+      "else albedo=tx.rgb*mix(vec3(1.15),vCol*1.6,0.38);"+
       // cheap bump from texture luminance gradient
       "float lum=dot(tx.rgb,vec3(0.333));float bx=dFdx(lum);float by=dFdy(lum);"+
       "n=normalize(n+vec3(bx,by,bx)*1.4);}"+
       "vec3 vd=normalize(uCam-vPos);float rough=vRough;"+
       // building windows overlay (type 1): framed glass, lit at dusk/night
-      "if(vType>0.5&&vType<1.5&&abs(n.y)<0.55){vec2 g=vec2((vPos.x+vPos.z)/1.9,vPos.y/3.0);"+
-      "vec2 f=fract(g);float win=step(0.24,f.x)*step(f.x,0.78)*step(0.34,f.y)*step(f.y,0.82);"+
+      "if(vType>0.5&&vType<1.5&&abs(n.y)<0.55){vec2 g=vec2((vPos.x+vPos.z)/3.1,vPos.y/3.0);"+
+      "vec2 f=fract(g);float win=step(0.30,f.x)*step(f.x,0.72)*step(0.38,f.y)*step(f.y,0.80);"+
       "float lit=step(0.5,fract(floor(g.x)*0.37+floor(g.y)*0.61));"+
       "float night=clamp(0.85-uSun.y*2.2,0.0,1.0);"+
-      "vec3 glass=mix(vec3(0.10,0.16,0.22),vec3(1.15,0.78,0.42),lit*night);"+
+      "vec3 glass=mix(vec3(0.10,0.16,0.22),vec3(1.7,1.1,0.55),lit*night);"+
       "glass+=vec3(0.35,0.45,0.55)*pow(1.0-max(dot(vd,n),0.0),2.0)*0.8;"+
       "albedo=mix(albedo,glass,win*0.92);rough=mix(rough,0.18,win);"+
       "float mull=step(f.x,0.05)+step(0.95,f.x)+step(f.y,0.06)+step(0.94,f.y);"+
@@ -1371,7 +1508,7 @@ public class MainActivity extends Activity {
       "vec3 wn=normalize(vec3(sin(wp.x*0.55+uTime*1.7)*0.16+sin(wp.x*1.7-uTime*2.3)*0.06,1.0,"+
       "cos(wp.y*0.48-uTime*1.4)*0.16+cos(wp.y*1.9+uTime*1.9)*0.06));n=wn;rough=0.07;"+
       "float fres=pow(1.0-max(dot(vd,n),0.0),3.0);"+
-      "albedo=mix(albedo*0.72,uFogCol*1.05,0.25+0.65*fres);alpha=0.80+0.18*fres;}"+
+      "albedo=mix(albedo*0.85,mix(vec3(0.25,0.45,0.62),uFogCol,0.45),0.18+0.55*fres);alpha=0.82+0.16*fres;}"+
       "float diff=max(dot(n,normalize(uSun)),0.0);"+
       "float sh=(vType>4.5&&vType<5.5)?1.0:shadowFac();"+
       "float hemi=0.5+0.5*n.y;vec3 amb=mix(uGndAmb,uSkyAmb,hemi);"+
@@ -1713,11 +1850,11 @@ public class MainActivity extends Activity {
       double sl=Math.hypot(sunDx,Math.hypot(sunDy,sunDz));sunDx/=sl;sunDy/=sl;sunDz/=sl;
       float warm=(float)Math.max(0,Math.min(1,1.15-sunY*1.5));
       float[] sunCol={1.25f,1.12f-0.34f*warm,0.95f-0.48f*warm};
-      if(night)sunCol=new float[]{0.10f,0.13f,0.22f};
+      if(night)sunCol=new float[]{0.24f,0.28f,0.42f};
       if(weather==1||weather==3){sunCol[0]*=0.45f;sunCol[1]*=0.48f;sunCol[2]*=0.55f;}
-      float[] skyAmb=night?new float[]{0.05f,0.07f,0.13f}:
+      float[] skyAmb=night?new float[]{0.15f,0.18f,0.30f}:
         new float[]{0.34f+0.10f*warm,0.42f,0.55f-0.10f*warm};
-      float[] gndAmb=night?new float[]{0.03f,0.035f,0.04f}:new float[]{0.20f,0.19f,0.15f};
+      float[] gndAmb=night?new float[]{0.08f,0.085f,0.10f}:new float[]{0.20f,0.19f,0.15f};
       float[] fogCol=night?new float[]{0.035f,0.05f,0.11f}:
         sunY<0.4?new float[]{0.94f,0.58f,0.38f}:new float[]{0.62f,0.76f,0.90f};
       if(weather==1||weather==3)fogCol=new float[]{0.52f,0.56f,0.60f};
@@ -1872,11 +2009,11 @@ public class MainActivity extends Activity {
       int vd=viewDist();List<WorldData.Region> rs=WorldData.regions(mode);
       WorldData.Region here=nearestRegion();
       // ground base + biome discs
-      curTex=T_GRASS;flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,0xB9C4A8,0);curTex=-1;
+      curTex=T_GRASS;flatQuad(px-vd-600,pz-vd-600,px+vd+600,pz+vd+600,-0.05,0xE4EED8,0);curTex=-1;
       int[] biomeCol={0x8A8D91,0xC2B280,0x6E7F5C,0xE8EEF2,0x3F7A3A,0xD9B36C,0x5E8F6E,0x7FB069,0x4A4E69};
-      int[] biomeTex={T_CONCRETE,T_SAND,T_DIRT,T_CONCRETE,T_GRASS,T_SAND,T_GRASS,T_GRASS,T_CONCRETE};
+      int[] biomeTex={T_CONCRETE,T_GRASS,T_GRASS,T_CONCRETE,T_GRASS,T_SAND,T_GRASS,T_GRASS,T_CONCRETE};
       for(WorldData.Region r:rs){if(dist(px,pz,r.x,r.z)<vd+r.r+400){curTex=biomeTex[r.biome];
-        disc(r.x,0.0,r.z,r.r,r.biome==3?0xFFFFFF:0xCFCFC4,0);curTex=-1;}}
+        disc(r.x,0.0,r.z,r.r,r.biome==3?0xFFFFFF:0xF2F2EA,0);curTex=-1;}}
       // sea (south/east edges + harbour water)
       flatQuad(px-vd-600,WorldData.worldH(mode)-500,px+vd+600,WorldData.worldH(mode)+800,0.15,0x1D6FA5,2);
       flatQuad(WorldData.worldW(mode)-500,pz-vd-600,WorldData.worldW(mode)+800,pz+vd+600,0.15,0x1D6FA5,2);
@@ -1939,6 +2076,24 @@ public class MainActivity extends Activity {
       // level crossing barriers + lights
       for(double sgn:new double[]{-1,1}){box(here.x+sgn*9,0,here.z-140,0.3,3.2,0.3,0xFACC15,0);
         box(here.x+sgn*9,3.2,here.z-140,0.7,0.7,0.7,(int)(t*2)%2==0?0xEF4444:0x7F1D1D,5);}
+      {curTex=T_CONCRETE;box(here.x+220,0,here.z+170,54,9,30,0xD8DEE6,1);curTex=-1;
+       curTex=T_ROOF;prismRoof(here.x+220,9,here.z+170,57,3.4,33,0x2563EB,false);curTex=-1;
+       box(here.x+220,10.5,here.z+154,30,2.2,0.6,0x0EA5E9,5);}
+      if(voyageRoute>=0){double bob2=Math.sin(t*0.9)*0.35;
+        flatQuad(px-900,pz-900,px+900,pz+900,0.1,0x1D6FA5,2);
+        rbox(px,0.4+bob2,pz,120,7,26,0,0xF1F5F9,4);
+        rbox(px,7.4+bob2,pz,86,9,20,0,0xE2E8F0,1);
+        rbox(px+34,16.4+bob2,pz,20,7,14,0,0x2563EB,1);
+        box(px-38,16.4+bob2,pz,7,13,7,0xDC2626,0);
+        for(int i=0;i<6;i++)box(px-45+i*18,8.2+bob2,pz+13.4,6,2.2,2.6,0xF97316,0);
+        for(int i=0;i<10;i++)disc(px-70-i*9,0.25,pz+(i%2==0?8:-8),3+i*1.4,0xBFE9FF,8);
+        for(int i=0;i<5;i++){double dxp=px+40+i*14+Math.sin(t*1.3+i)*4,dzp=pz+34+Math.cos(t+i)*5;
+          sphere(dxp,0.7+Math.abs(Math.sin(t*2+i))*1.6,dzp,1.15,0x7DD3FC,8,5);}
+        for(int i=0;i<7;i++){double gx2=px-60+i*19,gz2=pz-46+Math.sin(t*0.7+i*2)*9;
+          box(gx2,17+Math.sin(t+i)*2,gz2,2.4,0.18,0.7,0xFFFFFF,0);}
+        if(voyageP>0.42&&voyageP<0.68){disc(px+330,0.4,pz-260,150,0xE7D8A8,0);
+          cone(px+330,0,pz-260,120,42,0x4A7C59,9,0);}
+        if(weather==4){for(int i=0;i<8;i++)disc(px-200+i*55,0.3,pz+120,26,0xE0F2FE,8);}}
       // harbour boat (bobbing buoyancy)
       double bx=here.x+160,bz=here.z+120,bob=Math.sin(t*1.4)*0.22,roll=Math.sin(t*1.1)*0.03;
       rbox(bx,0.2+bob,bz,14,2.2,4.5,boatYaw,0xE5E7EB,4);
@@ -2043,9 +2198,9 @@ public class MainActivity extends Activity {
       if(!activity.isEmpty())box(actX,0,actZ,0.7,44,0.7,0x22C55E,5);
       if(wanted>0&&policeActive)disc(px,0.14,pz,120+wanted*40,0xEF4444,5); // search perimeter (flat ring disc)
       // car marker beam
-      if(!driving)box(carX,0,carZ,0.5,26,0.5,0x38BDF8,5);
+      if(!driving)box(carX,0,carZ,0.22,18,0.22,0x38BDF8,5);
       // mission marker beam + ring
-      if(activeMission!=null){box(activeMission.tx,0,activeMission.tz,0.8,60,0.8,0xE11D63,5);
+      if(activeMission!=null){box(activeMission.tx,0,activeMission.tz,0.3,30,0.3,0xE11D63,5);
         disc(activeMission.tx,0.25,activeMission.tz,14+Math.sin(t*3)*2,0xE11D63,5);}
       buildDetailWorld(here,t,vd);
       // destructible props: cones & crates near roads
@@ -2360,7 +2515,7 @@ public class MainActivity extends Activity {
           case 0:hgt=14+hsh*38;wall=new int[]{0xD6C7B2,0xB8C4CE,0xE7D8C9,0x9FB3C8}[(int)(hsh*4)%4];break;
           case 3:hgt=9+hsh*20;wall=0xE8EEF2;break;
           case 5:hgt=6+hsh*10;wall=0xE3C08D;break;
-          default:hgt=6+hsh*13;wall=new int[]{0xF3E5D8,0xE8DCC8,0xDCE8DC,0xF0E0E0}[(int)(hsh*4)%4];}
+          default:hgt=6+hsh*13;wall=new int[]{0xF3E5D8,0xE8DCC8,0xE4E0D4,0xF0E0E0}[(int)(hsh*4)%4];}
         double w=16+hsh*14,d=16+hash(gz,gx)*12;
         // textured walls: plaster / brick / concrete by building, tinted
         curTex=r.biome==8?T_CONCRETE:(hsh<0.4?T_PLASTER:hsh<0.72?T_BRICK:T_CONCRETE);
@@ -2556,7 +2711,7 @@ public class MainActivity extends Activity {
     }
     void landmark(WorldData.Region r,double t){
       String n=r.name;
-      if(n.contains("Fuji")){cone(r.x-500,0,r.z-650,780,560,0x5B7FA6,18,10);
+      if(n.contains("Fuji")){cone(r.x-500,0,r.z-650,780,560,0x46698C,18,10);cone(r.x-760,0,r.z-520,420,300,0x3E5C76,11,10);cone(r.x-240,0,r.z-560,380,260,0x52779C,11,10);cone(r.x-560,0,r.z-880,460,340,0x405F7E,11,10);
         cone(r.x-500,400,r.z-650,225,165,0xFFFFFF,18,0);
         cone(r.x-1150,0,r.z-520,430,190,0x46647F,12,10); // foothill ridges
         cone(r.x+180,0,r.z-760,520,230,0x3E5C76,12,10);

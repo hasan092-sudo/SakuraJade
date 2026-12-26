@@ -54,4 +54,72 @@ public final class GameLogic {
       for(int i=0;i<Math.max(a.length,b.length);i++){int x=i<a.length?Integer.parseInt(a[i].replaceAll("[^0-9].*","")):0;
         int y=i<b.length?Integer.parseInt(b[i].replaceAll("[^0-9].*","")):0;if(x!=y)return x>y;}return false;
     }catch(Exception e){return false;}}
+
+  // ===== Sea travel Japan<->China (~800 km sea, compressed time, honest) =====
+  public static final class Route{public final String name,from,to,ship;public final int km,minutes,fare,destMode,destRegion;
+    Route(String n,String f,String t,String s,int km,int min,int fare,int dm,int dr){name=n;from=f;to=t;ship=s;this.km=km;minutes=min;this.fare=fare;destMode=dm;destRegion=dr;}}
+  public static final Route[] ROUTES={
+    new Route("Shanghai -> Nagasaki","Shanghai Ferry Terminal","Nagasaki Port","Cruise Ferry Sakura Maru",800,6,900,0,10),
+    new Route("Nagasaki -> Shanghai","Nagasaki Port","Shanghai Ferry Terminal","Cruise Ferry Sakura Maru",800,6,900,1,3),
+    new Route("Qingdao -> Shimonoseki","Qingdao Port","Shimonoseki Port","Cargo-Passenger Jade Star",780,7,750,0,9),
+    new Route("Shimonoseki -> Qingdao","Shimonoseki Port","Qingdao Port","Cargo-Passenger Jade Star",780,7,750,1,2),
+    new Route("Hong Kong -> Okinawa","Hong Kong Ocean Terminal","Okinawa Naha Port","Cruise Liner Pearl",820,8,1200,0,11),
+    new Route("Okinawa -> Hong Kong","Okinawa Naha Port","Hong Kong Ocean Terminal","Cruise Liner Pearl",820,8,1200,1,10),
+    new Route("Undersea Tunnel Train","Tunnel Terminal","Tunnel Terminal","Sea Tunnel Express",800,4,1400,-1,-1)};
+  public static double voyageKm(Route r,double progress){return r.km*Math.max(0,Math.min(1,progress));}
+  public static String voyageStage(double p){return p<0.08?"Departing harbour":p<0.35?"Open sea - East China Sea":
+    p<0.55?"Island stop waters (Okinawa/Jeju-style isles)":p<0.9?"Open sea - dolphins and seabirds":"Arriving - customs ahead";}
+  // ===== Passport / immigration / tax =====
+  public static final int IMM_OK=0,IMM_NO_PASSPORT=1,IMM_EXPIRED=2,IMM_NO_VISA=3,IMM_CASE=4,IMM_TAX=5,IMM_BAN=6,IMM_WANTED=7,IMM_CONTRABAND=8;
+  public static int immigrationCheck(boolean hasPassport,int expiryDay,int gameDay,boolean visa,
+      boolean caseOpen,int taxDue,int finesDue,int banUntilDay,int wanted,boolean contraband){
+    if(!hasPassport)return IMM_NO_PASSPORT;
+    if(expiryDay<gameDay)return IMM_EXPIRED;
+    if(banUntilDay>=gameDay)return IMM_BAN;
+    if(wanted>=3)return IMM_WANTED;
+    if(caseOpen)return IMM_CASE;
+    if(taxDue>0||finesDue>0)return IMM_TAX;
+    if(contraband)return IMM_CONTRABAND;
+    if(!visa)return IMM_NO_VISA;
+    return IMM_OK;}
+  public static String immigrationReason(int code){
+    switch(code){
+      case IMM_OK:return "Cleared - entry stamp given. Welcome!";
+      case IMM_NO_PASSPORT:return "REFUSED: no passport. Apply at the Passport Office (Phone -> Passport).";
+      case IMM_EXPIRED:return "REFUSED: passport expired. Renew at the Passport Office.";
+      case IMM_NO_VISA:return "REFUSED: no visa for this country. Apply for visa (Phone -> Passport).";
+      case IMM_CASE:return "REFUSED: criminal case open against you. Clear it via Lawyer/Court (Phone -> Passport).";
+      case IMM_TAX:return "REFUSED: unpaid tax/fines. Pay at Tax Office/Bank (Phone -> Tax Office).";
+      case IMM_BAN:return "REFUSED: travel ban active. Wait for it to expire or clear your case in court.";
+      case IMM_WANTED:return "REFUSED: wanted by police (3+ stars). Pay fine / lose the police first.";
+      case IMM_CONTRABAND:return "REFUSED: contraband found in customs scan! Fine + travel ban.";
+      default:return "REFUSED.";}}
+  public static int incomeTax(int money,int bank,int properties,int cars){
+    int wealth=money+bank+properties*8000+cars*6000;
+    return wealth<20000?0:(wealth-20000)/25;}
+  public static String passportNumber(int seed){return "SJ"+(10000000+Math.abs(seed*7919)%89999999);}
+  public static String missionTier(WorldData.Mission m){
+    if(m.reward>=900||m.timeSec>=480)return "BIG";
+    if(m.reward>=450||m.timeSec>=240)return "MEDIUM";
+    return "SMALL";}
+  public static final class Secret{public final int id,mode,region;public final String name,kind,mission,clue;
+    public final double dx,dz;public final int reward;
+    Secret(int id,int mode,int region,String n,String k,double dx,double dz,String mis,String clue,int rw){
+      this.id=id;this.mode=mode;this.region=region;name=n;kind=k;this.dx=dx;this.dz=dz;mission=mis;this.clue=clue;reward=rw;}}
+  public static final Secret[] SECRETS={
+    new Secret(0,0,10,"Hidden Shrine Cave","cave shrine",-640,-520,"Secret: Shrine Guardian Race","Cherry petals fall uphill near the seaside hill.",3000),
+    new Secret(1,0,0,"Abandoned Neon Station","abandoned station",-700,420,"Secret: Ghost Train Delivery","Old posters point under the neon ward.",3500),
+    new Secret(2,0,3,"Summit Hut of Clouds","mountain hut",520,-640,"Secret: Fuji Dawn Photo","A climber hums above the lake.",4000),
+    new Secret(3,0,4,"Rooftop Garden","rooftop garden",-420,-420,"Secret: Garden Courier","Bees fly to one mall roof.",2500),
+    new Secret(4,0,12,"Sunken Ship Interior","sunken ship",620,520,"Secret: Wreck Treasure Dive","Gulls circle one spot in the bay.",5000),
+    new Secret(5,0,11,"Secret Island","hidden island",760,640,"Secret: Island Castaway","A bottle washed up at the harbour.",4500),
+    new Secret(6,1,3,"Bund Locked Vault Room","locked room",-460,-460,"Secret: Vault Heist","A hotel keycard with no number.",6000),
+    new Secret(7,1,5,"Zhangjiajie Sky Cave","cave",-560,-560,"Secret: Pillar Treasure Hunt","Monkeys guard a misty ledge.",5000),
+    new Secret(8,1,0,"Underground Bunker","bunker",-720,380,"Secret: Bunker Signal","A radio repeats numbers at night.",4000),
+    new Secret(9,1,4,"Bamboo Hidden Temple","hidden temple",560,-520,"Secret: Panda Keeper Trial","Panda tracks lead off the path.",3500),
+    new Secret(10,1,9,"Ice Palace Cellar","cellar",420,420,"Secret: Frozen Crown","Ice sings under the festival.",4500),
+    new Secret(11,1,7,"Karst Secret Lagoon","lagoon",640,480,"Secret: Lagoon Boat Race","Fishermen whisper of blue water.",3800)};
+  public static Secret secretAt(int mode,int regionIdx,double px,double pz,WorldData.Region r){
+    for(Secret s:SECRETS)if(s.mode==mode&&s.region==regionIdx&&Math.hypot(px-(r.x+s.dx),pz-(r.z+s.dz))<42)return s;
+    return null;}
 }

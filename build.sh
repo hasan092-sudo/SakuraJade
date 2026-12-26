@@ -18,7 +18,7 @@ s=pathlib.Path("src/com/shahriar/sakurajade/MainActivity.java").read_text()
 acts=set(re.findall(r'btn\(c,[^;]*?"([a-z_]+)"\s*[,)]',s))
 acts|=set(re.findall(r'new String\[\]\{[^}]*?"([a-z_]+)"\}',s))
 handled=set(re.findall(r'a\.equals\("([a-z_]+)"\)',s))
-prefixes=("chapter_","mission_","car_","travel_","chat_","weapon_","act_")
+prefixes=("chapter_","mission_","car_","travel_","chat_","weapon_","act_","ferry_route_","secret_mission_")
 special={"splash","p","start","pedal_gas","pedal_brake","steer_left","steer_right","story_next","story_prev"}
 missing=[a for a in sorted(acts) if a not in handled and a not in special and not a.startswith(prefixes)]
 print("button actions:",len(acts),"missing handlers:",missing)

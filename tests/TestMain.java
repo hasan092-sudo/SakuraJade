@@ -43,6 +43,30 @@ public class TestMain{
     ok(GameLogic.waterSpeed(5,false,true)>1.4,"dive speed");
     ok(GameLogic.breathAfter(100,45,true)==0,"45s breath");
     ok(GameLogic.breathAfter(10,10,false)==100,"breath refill capped");
+
+    // sea travel / passport / tax / secrets / tiers
+    ok(GameLogic.ROUTES.length>=7,"sea routes");
+    for(GameLogic.Route rt:GameLogic.ROUTES)ok(rt.km>=750&&rt.km<=850,"route ~800km sea "+rt.name);
+    ok(GameLogic.voyageKm(GameLogic.ROUTES[0],0.5)==400,"voyage km half");
+    ok(GameLogic.immigrationCheck(false,99,1,true,false,0,0,0,0,false)==GameLogic.IMM_NO_PASSPORT,"no passport refused");
+    ok(GameLogic.immigrationCheck(true,0,5,true,false,0,0,0,0,false)==GameLogic.IMM_EXPIRED,"expired refused");
+    ok(GameLogic.immigrationCheck(true,99,1,false,false,0,0,0,0,false)==GameLogic.IMM_NO_VISA,"no visa refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,true,0,0,0,0,false)==GameLogic.IMM_CASE,"case refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,false,500,0,0,0,false)==GameLogic.IMM_TAX,"tax refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,false,0,0,9,0,false)==GameLogic.IMM_BAN,"ban refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,false,0,0,0,4,false)==GameLogic.IMM_WANTED,"wanted refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,false,0,0,0,0,true)==GameLogic.IMM_CONTRABAND,"contraband refused");
+    ok(GameLogic.immigrationCheck(true,99,1,true,false,0,0,0,0,false)==GameLogic.IMM_OK,"cleared after fixes");
+    ok(GameLogic.incomeTax(1000,0,0,1)==0&&GameLogic.incomeTax(100000,0,2,3)>0,"tax calc");
+    ok(GameLogic.SECRETS.length>=12,"secret places >=12");
+    int sj=0,sc2=0;for(GameLogic.Secret x:GameLogic.SECRETS){if(x.mode==0)sj++;else sc2++;}
+    ok(sj>=6&&sc2>=6,"secrets both countries");
+    WorldData.Region rr=WorldData.japan().get(10);
+    ok(GameLogic.secretAt(0,10,rr.x-640,rr.z-520,rr)!=null,"secret discovery path");
+    ok(GameLogic.secretAt(0,10,rr.x,rr.z,rr)==null,"secret hidden from centre");
+    int small=0,med=0,big=0;for(WorldData.Mission m:ms){String t=GameLogic.missionTier(m);
+      if(t.equals("SMALL"))small++;else if(t.equals("MEDIUM"))med++;else big++;}
+    ok(small>0&&med>0&&big>0,"mission tiers "+small+"/"+med+"/"+big);
     System.out.println("ALL TESTS PASSED: "+checks+" checks, "+ms.size()+" missions ("+jp+" JP + "+cn+" CN), "
       +WorldData.chapters(0).size()+"+"+WorldData.chapters(1).size()+" chapters");
   }

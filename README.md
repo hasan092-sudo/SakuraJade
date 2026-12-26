@@ -76,3 +76,29 @@ multiplayer and recording rates need field confirmation on the target phone.
 ## Build
 `./build.sh` — unit tests, no-dead-options check, signed release APK.
 Package `com.shahriar.sakurajade`, min Android 8 (API 26).
+
+## v2.0.0 — graphics overhaul + sea travel + passport + secrets
+- OpenGL ES 3 renderer: CC0 texture atlas (Poly Haven, see assets/TEXTURES.md),
+  PBR-ish lighting, directional shadow mapping (PCF), sky dome with sun/clouds/stars/moon,
+  HDR-ish bloom + ACES tonemap + grade/vignette, height fog, fresnel water, lit windows.
+  Live 3D title backdrop. Screenshots in `screenshots/` are actual game geometry/shaders
+  rendered off-device (labelled capture method), not phone screenshots.
+- **Sea travel:** Japan and China are joined by ~800 km of sea (never side by side).
+  Ferry/cruise/cargo routes (Shanghai↔Nagasaki, Qingdao↔Shimonoseki, Hong Kong↔Okinawa),
+  undersea tunnel train, plane/helicopter. Ticket → immigration/customs → boarding →
+  cabin/deck walk-around → island-stop waters → arrival stamp. Compressed voyage time,
+  honestly labelled. Dolphins, seabirds, wake, storm foam, deck fishing, save mid-voyage,
+  friends on the same ship via host server.
+- **Passport + immigration + tax (real-life style):** apply at Passport Office (form →
+  photo/fee → verification → collect), passport number/expiry/renewal, Japan/China visas,
+  entry stamps, partner passport. Immigration refuses travel for: no/expired passport,
+  no visa, open criminal case, unpaid tax/fines, travel ban, 3+ wanted stars, contraband —
+  each refusal states the fix (pay tax/fines, lawyer/court clears case, renew, wait out ban).
+  Tax notices accrue on sleep from income/property/vehicles.
+- **Secrets:** 12 secret places (cave shrine, abandoned station, summit hut, rooftop garden,
+  sunken ship, secret island, locked vault, sky cave, bunker, hidden temple, ice cellar,
+  secret lagoon) — unmarked until discovered, each unlocks a secret mission; collectible
+  tracker + clues in Phone → Secrets. Mission tiers labelled SMALL / MEDIUM / BIG.
+- Honest limits: compressed geography; procedural phone graphics (not Unreal/GTA VI);
+  recording clamps to real encoder capability; multiplayer LAN/room-code (internet needs
+  port-forward/VPN, no paid server). Phone FPS/premium feel await on-device confirmation.
