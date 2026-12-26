@@ -1,4 +1,6 @@
-# Sakura & Jade — Japan–China Real-Size Open World
+![Twin Empires: Neon Dynasty](screenshots/04-logo-banner.png)
+
+# Twin Empires: Neon Dynasty — Sakura & Jade — Japan–China Real-Size Open World
 
 Original Android open-world game (not a website). Two playable countries:
 **Japan 12.0 × 9.0 km** and **China 14.0 × 10.0 km** of playable world.

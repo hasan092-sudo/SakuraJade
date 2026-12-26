@@ -9,7 +9,7 @@ public class MainActivity extends Activity {
   static final String VERSION="3.0.0";
   static final String REPO="hasan092-sudo/SakuraJade";
   // screens
-  static final int S_TITLE=0,S_MODES=1,S_GAME=2,S_MAP=3,S_STORY=4,S_MISSIONS=5,S_GARAGE=6,S_SETTINGS=7,S_HELP=8,S_PAUSE=9,S_DIALOG=10,S_DIAGRAM=11,S_PHONE=12,S_ACT=13,S_WEAPON=14,S_REC=15,S_NET=16,S_AUDIT=17;
+  static final int S_TITLE=0,S_MODES=1,S_GAME=2,S_MAP=3,S_STORY=4,S_MISSIONS=5,S_GARAGE=6,S_SETTINGS=7,S_HELP=8,S_PAUSE=9,S_DIALOG=10,S_DIAGRAM=11,S_PHONE=12,S_ACT=13,S_WEAPON=14,S_REC=15,S_NET=16,S_AUDIT=17,S_LOADING=18,S_CREDITS=19;
   int screen=S_TITLE, prevScreen=S_TITLE;
   // save state
   SharedPreferences prefs; int money=2500,xp=0,mode=0,carIdx=0,tune=0,paint=0;
@@ -73,6 +73,18 @@ public class MainActivity extends Activity {
   final java.util.Map<String,String> packStatus=new java.util.concurrent.ConcurrentHashMap<>();
   volatile String packDownloading=""; volatile int packPct=0;
   MediaPlayer ambientPlayer; String ambientName=""; long lastAmbientCheck=0;
+  long loadingUntil=0; String loadingTip=""; String achText=""; long achUntil=0;
+  static final String[] TIPS={
+    "Tip: Download the asset packs in Settings for 4K textures, models and ambient audio.",
+    "Tip: Graphics mode 4K + 120fps is selectable — actual fps/resolution is shown live.",
+    "Tip: Japan and China are ~800 km apart by sea. Take a ferry, cruise, cargo ship or flight.",
+    "Tip: You need a passport + visa to cross countries. Unpaid tax or an open case = refusal.",
+    "Tip: Secret places are unmarked. Phone -> Secrets shows clues.",
+    "Tip: Swim, dive and climb out anywhere — sea, rivers, lakes, ponds and pools.",
+    "Tip: Host a server and play with friends on the same Wi-Fi.",
+    "Tip: Drone view follows your car. Record up to 4K120 (honest encoder clamp)."};
+  void achievement(String t){achText=t;achUntil=System.currentTimeMillis()+4200;
+    beep(ToneGenerator.TONE_PROP_ACK);}
 
   public void onCreate(Bundle b){super.onCreate(b);
     prefs=getSharedPreferences("sakurajade",MODE_PRIVATE);loadSave();
@@ -154,7 +166,9 @@ public class MainActivity extends Activity {
 
   void startMode(int m){mode=m;List<WorldData.Region> rs=WorldData.regions(m);
     int start=(m==0?10:3);RegionStart(rs.get(start));unlocked.add(m*100+start);
-    screen=S_GAME;vehicle=0;driving=false;speed=0;save();
+    vehicle=0;driving=false;speed=0;save();
+    loadingTip=TIPS[(int)(Math.random()*TIPS.length)];
+    loadingUntil=System.currentTimeMillis()+2200;screen=S_LOADING;
     toast(rs.get(start).name+" — "+rs.get(start).desc);}
   void RegionStart(WorldData.Region r){px=r.x;pz=r.z+80;carX=r.x+18;carZ=r.z+95;carYaw=0;pyaw=0;}
   WorldData.Region nearestRegion(){WorldData.Region best=null;double bd=1e18;
@@ -273,7 +287,7 @@ public class MainActivity extends Activity {
     i=j.indexOf('"',j.indexOf(':',i)+1);if(i<0)return "";StringBuilder b=new StringBuilder();
     for(int k=i+1;k<j.length();k++){char ch=j.charAt(k);if(ch=='\\'&&k+1<j.length()){char n=j.charAt(++k);
       b.append(n=='n'?'\n':n);}else if(ch=='"')break;else b.append(ch);}return b.toString();}
-  void showUpdateBox(){dialogTitle="Update available: "+updateTag;
+  void showUpdateBox(){dialogTitle="Twin Empires update: "+updateTag;
     dialogBody="A new Sakura & Jade is ready.\n\n"+(updateNotes.length()>500?updateNotes.substring(0,500):updateNotes)+
       "\n\n⚠ v3 is a BIG graphics update: base APK + optional asset packs (GB range, Wi-Fi recommended).\nTap Download & Install — your save, cars and missions stay.";
     dialogBtns=Arrays.asList(new String[]{"Download & Install","update_now"},new String[]{"Later","dialog_close"});
@@ -282,7 +296,7 @@ public class MainActivity extends Activity {
     if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel("updates","Updates",NotificationManager.IMPORTANCE_DEFAULT));
     Notification.Builder nb=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"updates"):new Notification.Builder(this);
     nm.notify(7,nb.setSmallIcon(android.R.drawable.stat_sys_download_done)
-      .setContentTitle("Sakura & Jade update "+updateTag).setContentText("Open the game to download & install").build());
+      .setContentTitle("Twin Empires update "+updateTag).setContentText("Open the game to download & install").build());
     }catch(Exception ignored){}}
 
   // ---------- actions (every button) ----------
@@ -333,6 +347,7 @@ public class MainActivity extends Activity {
     else if(a.equals("pack_models"))downloadPack(GameLogic.PACKS[1]);
     else if(a.equals("pack_audio"))downloadPack(GameLogic.PACKS[2]);
     else if(a.equals("pack_all")){downloadPack(GameLogic.PACKS[0]);downloadPack(GameLogic.PACKS[1]);downloadPack(GameLogic.PACKS[2]);}
+    else if(a.equals("credits"))screen=S_CREDITS;
     else if(a.equals("detail_audit")){screen=S_AUDIT;auditScroll=0;}
     else if(a.equals("audit_next"))auditScroll+=9;
     else if(a.equals("audit_prev"))auditScroll=Math.max(0,auditScroll-9);
@@ -827,7 +842,8 @@ public class MainActivity extends Activity {
   void startChapter(int idx){List<WorldData.Chapter> chs=WorldData.chapters(mode);
     if(idx>chapter[mode]){toast("Finish Chapter "+(chapter[mode]+1)+" first");return;}
     WorldData.Chapter c=chs.get(idx);WorldData.Region r=WorldData.regions(mode).get(c.region);
-    dialogTitle=c.title;dialogBody=c.who+":\n\n"+c.line+"\n\nObjective: reach "+r.name+".";
+    dialogTitle="🎬 CHAPTER "+(idx+1)+" — "+c.title;
+    dialogBody=(mode==0?"🇯🇵 JAPAN":"🇨🇳 CHINA")+"  •  "+r.name+"\n\n"+c.who+":\n\n\""+c.line+"\"\n\nObjective: reach "+r.name+".";
     dialogBtns=Arrays.asList(new String[]{"Start chapter","dialog_close"},new String[]{"Later","back_title"});
     prevScreen=S_GAME;screen=S_DIALOG;
     activeMission=new WorldData.Mission(10000+mode*100+idx,mode,c.region,10,c.title,c.line,r.x,r.z,1200+idx*300,200+idx*40,0);
@@ -847,8 +863,9 @@ public class MainActivity extends Activity {
   void completeMission(){WorldData.Mission m=activeMission;activeMission=null;
     money+=m.reward;xp+=m.xp;
     if(m.id>=10000){int idx=m.id%100;if(idx==chapter[m.mode]&&chapter[m.mode]<11)chapter[m.mode]++;
-      toast("Chapter complete! +"+m.reward+" credits, +"+m.xp+" XP");}
-    else{done.add(m.id);toast("Mission complete! +"+m.reward+" credits, +"+m.xp+" XP");}
+      toast("Chapter complete! +"+m.reward+" credits, +"+m.xp+" XP");achievement("🏆 Chapter Complete — "+m.title);}
+    else{done.add(m.id);toast("Mission complete! +"+m.reward+" credits, +"+m.xp+" XP");
+      if(done.size()%25==0)achievement("🏆 "+done.size()+" Missions Complete");}
     beep(ToneGenerator.TONE_PROP_ACK);save();}
 
   // ---------- water: depth everywhere (sea/river/lake/pond/pool/harbour) ----------
@@ -1103,7 +1120,14 @@ public class MainActivity extends Activity {
         case S_MISSIONS:drawMissions(c);break;case S_GARAGE:drawGarage(c);break;
         case S_SETTINGS:drawSettings(c);break;case S_HELP:drawHelp(c);break;
         case S_DIAGRAM:drawDiagram(c);break;case S_PAUSE:drawPause(c);break;
-        case S_DIALOG:drawDialog(c);break;case S_PHONE:drawPhone(c);break;case S_ACT:drawActivities(c);break;case S_WEAPON:drawWeapons(c);break;case S_REC:drawRec(c);break;case S_NET:drawNet(c);break;case S_AUDIT:drawAudit(c);break;}
+        case S_DIALOG:drawDialog(c);break;case S_PHONE:drawPhone(c);break;case S_ACT:drawActivities(c);break;case S_WEAPON:drawWeapons(c);break;case S_REC:drawRec(c);break;case S_NET:drawNet(c);break;case S_AUDIT:drawAudit(c);break;
+        case S_LOADING:drawLoading(c);break;case S_CREDITS:drawCredits(c);break;}
+      if(System.currentTimeMillis()<achUntil&&!achText.isEmpty()){
+        float aw=Math.min(W*0.72f,u*17),ax=W/2-aw/2,ay=u*3.4f;
+        pill(c,ax,ay,aw,u*2.3f,0xE60B1220);
+        p.setColor(0xFFD4A437);c.drawRect(ax,ay,ax+u*0.28f,ay+u*2.3f,p);
+        txtN(c,"ACHIEVEMENT UNLOCKED",ax+u*0.8f,ay+u*0.95f,u*0.62f,0xFFFDE68A,Paint.Align.LEFT);
+        txt(c,achText,ax+u*0.8f,ay+u*1.85f,fit(c,achText,aw-u*1.4f,u*0.92f),0xFFFFFFFF,Paint.Align.LEFT);}
       if(System.currentTimeMillis()<toastUntil&&screen==S_GAME){
         p.setColor(0xD90B1220);float tw=p.measureText(toast)+40;p.setTextSize(u*0.8f);tw=p.measureText(toast)+48;
         c.drawRoundRect(W/2-tw/2,H-u*3.4f,W/2+tw/2,H-u*2.2f,16,16,p);
@@ -1126,8 +1150,51 @@ public class MainActivity extends Activity {
         0x00000000,0x59000000,Shader.TileMode.CLAMP));c.drawRect(0,0,W,H,v);}
     void header(Canvas c,String t,String sub){txt(c,t,W/2,u*2.2f,u*1.7f,0xFFFFFFFF,Paint.Align.CENTER);
       txtN(c,sub,W/2,u*3.2f,u*0.85f,0xFFBFEFFF,Paint.Align.CENTER);}
+    Bitmap cachedLogo;
+    Bitmap logoBitmap(){if(cachedLogo==null)try{
+      cachedLogo=BitmapFactory.decodeStream(getAssets().open("logo_title.png"));}catch(Exception ignored){}
+      return cachedLogo;}
+    Bitmap cachedKeyart;
+    Bitmap keyartBitmap(){if(cachedKeyart==null)try{
+      cachedKeyart=BitmapFactory.decodeStream(getAssets().open("keyart.jpg"));}catch(Exception ignored){}
+      return cachedKeyart;}
+    void drawKeyartCover(Canvas c){
+      Bitmap k=keyartBitmap();if(k==null)return;
+      float scale=Math.max(W/(float)k.getWidth(),H/(float)k.getHeight());
+      float kw=k.getWidth()*scale,kh=k.getHeight()*scale;
+      c.drawBitmap(k,null,new RectF(W/2-kw/2,H/2-kh/2,W/2+kw/2,H/2+kh/2),
+        new Paint(Paint.FILTER_BITMAP_FLAG));}
+    void drawLoading(Canvas c){
+      drawKeyartCover(c);
+      p.setColor(0x99000000);c.drawRect(0,0,W,H,p);
+      txt(c,"TWIN EMPIRES",W/2,H*0.30f,u*2.2f,0xFFFFFFFF,Paint.Align.CENTER);
+      txtN(c,"N E O N   D Y N A S T Y",W/2,H*0.30f+u*1.5f,u*0.95f,0xFFF9A8D4,Paint.Align.CENTER);
+      long remain=loadingUntil-System.currentTimeMillis();
+      float prog=1f-Math.max(0,remain)/2200f;
+      if(remain<=0){screen=S_GAME;}
+      float bw=W*0.56f,bx=W/2-bw/2,by=H*0.78f;
+      p.setColor(0x66FFFFFF);c.drawRect(bx,by,bx+bw,by+u*0.32f,p);
+      p.setColor(0xFFE11D63);c.drawRect(bx,by,bx+bw*prog,by+u*0.32f,p);
+      txtN(c,loadingTip,W/2,by+u*1.5f,fit(c,loadingTip,W*0.86f,u*0.82f),0xFFBFEFFF,Paint.Align.CENTER);
+      txtN(c,"Loading "+(mode==0?"Japan":"China")+"… "+Math.round(prog*100)+"%",
+        W/2,by-u*0.7f,u*0.8f,0xFFFFFFFF,Paint.Align.CENTER);
+      invalidate();}
+    void drawCredits(Canvas c){bg(c,0xFF0B1220,0xFF120B1E);
+      header(c,"🎬 Credits","Twin Empires: Neon Dynasty — Sakura & Jade");
+      String[] rows={"Game design, world & code — Shahriar Hasan",
+        "Japan + China real-size open world • 24 chapters • 338 missions",
+        "Textures & models — Poly Haven (CC0) • Sky HDR — Poly Haven (CC0)",
+        "Ambient audio — original procedural loops",
+        "Logo & key art — original artwork for Twin Empires",
+        "Engine — custom OpenGL ES 3 renderer (PBR, shadows, bloom, ACES)",
+        "4K / 120fps modes with dynamic resolution — honest live fps",
+        "Thank you for playing. Two empires. One journey."};
+      float y=H*0.30f;
+      for(String r:rows){txtN(c,r,W/2,y,fit(c,r,W*0.88f,u*0.92f),0xFFE2E8F0,Paint.Align.CENTER);y+=u*1.55f;}
+      btn(c,W/2-u*4,H-u*2.6f,u*8,u*1.7f,"Back","back_title",0xFF334155);}
     void drawTitle(Canvas c){
-      // LIVE 3D backdrop: real renderer orbits the seaside town behind this glass panel
+      // AAA key-art backdrop over live 3D orbit
+      drawKeyartCover(c);
       Paint g=new Paint();g.setShader(new LinearGradient(0,0,W,H,0x330B1220,0x80120B1E,Shader.TileMode.CLAMP));
       c.drawRect(0,0,W,H,g);
       Paint v=new Paint();v.setShader(new RadialGradient(W/2,H/2,Math.max(W,H)*0.78f,
@@ -1136,12 +1203,13 @@ public class MainActivity extends Activity {
       float panW=Math.min(W*0.92f,u*16.5f),ph=u*16.2f;
       float x=W/2-panW/2,y=Math.max(u*0.7f,H/2-ph/2);
       panel(c,x,y,panW,ph);
-      // logo mark: sakura disc + jade disc overlapping
-      p.setColor(0xFFF4A7C3);c.drawCircle(W/2-u*0.85f,y+u*1.55f,u*0.95f,p);
-      p.setColor(0xE62DD4BF);c.drawCircle(W/2+u*0.85f,y+u*1.55f,u*0.95f,p);
-      p.setColor(0xFFFFFFFF);c.drawCircle(W/2,y+u*1.55f,u*0.34f,p);
-      txt(c,"SAKURA & JADE",W/2,y+u*3.9f,fit(c,"SAKURA & JADE",panW-u*1.6f,u*2.05f),0xFFFFFFFF,Paint.Align.CENTER);
-      txtN(c,"J A P A N   —   C H I N A",W/2,y+u*5.0f,u*0.82f,0xFFF9A8D4,Paint.Align.CENTER);
+      // premium logo emblem (assets/logo_title.png, original artwork)
+      Bitmap logo=logoBitmap();
+      if(logo!=null){float ls=u*3.1f;
+        c.drawBitmap(logo,null,new RectF(W/2-ls/2,y+u*0.15f,W/2+ls/2,y+u*0.15f+ls),
+          new Paint(Paint.FILTER_BITMAP_FLAG));}
+      txt(c,"TWIN EMPIRES",W/2,y+u*3.9f,fit(c,"TWIN EMPIRES",panW-u*1.6f,u*2.05f),0xFFFFFFFF,Paint.Align.CENTER);
+      txtN(c,"N E O N   D Y N A S T Y  •  SAKURA & JADE",W/2,y+u*5.0f,u*0.82f,0xFFF9A8D4,Paint.Align.CENTER);
       txtN(c,"Real-Size Open World  •  24 chapters  •  338 missions",W/2,y+u*5.85f,
         fit(c,"Real-Size Open World  •  24 chapters  •  338 missions",panW-u*1.4f,u*0.78f),0xFFBFEFFF,Paint.Align.CENTER);
       float bw=panW-u*2.2f,bh=u*1.62f,bx=W/2-bw/2,by=y+u*6.6f;
@@ -1270,7 +1338,8 @@ public class MainActivity extends Activity {
         btn(c,x,y,w,bh,"⬇ Download ALL asset packs (big — Wi-Fi)","pack_all",0xFFE11D63);y+=bh+u*0.3f;
         btn(c,x,y,w/2-u*0.25f,bh,"🔍 Detail Audit","detail_audit",0xFF0F766E);
         btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Check updates v"+VERSION,"update_check",0xFF1D4ED8);y+=bh+u*0.3f;
-        btn(c,x,y,w,bh,"Reset save…","reset_save",0xFF991B1B);y+=bh+u*0.3f;
+        btn(c,x,y,w/2-u*0.25f,bh,"🎬 Credits","credits",0xFF7C3AED);
+        btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Reset save…","reset_save",0xFF991B1B);y+=bh+u*0.3f;
       }
       btn(c,x,y,w/2-u*0.25f,bh,settingsPage==0?"More settings ▶":"◀ Graphics","settings_page",0xFF334155);
       btn(c,x+w/2+u*0.25f,y,w/2-u*0.25f,bh,"Back","back_title",0xFF334155);}
